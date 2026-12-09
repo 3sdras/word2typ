@@ -101,6 +101,25 @@ pub fn custom_style(b: &Value) -> Option<String> {
     })
 }
 
+/// Junta `Div`s vizinhos com o mesmo estilo do Word: o pandoc cria um por
+/// parágrafo, mas para o usuário eles formam uma única caixa.
+pub fn agrupar_estilos(blocks: Vec<Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::new();
+    for b in blocks {
+        if let (Some(e), Some(ultimo)) = (custom_style(&b), out.last_mut()) {
+            if custom_style(ultimo).as_deref() == Some(e.as_str()) {
+                let novos = div_blocks(&b);
+                if let Some(Value::Array(dest)) = ultimo.get_mut("c").and_then(|c| c.get_mut(1)) {
+                    dest.extend(novos);
+                    continue;
+                }
+            }
+        }
+        out.push(b);
+    }
+    out
+}
+
 /// Blocos internos de um `Div`.
 pub fn div_blocks(b: &Value) -> Vec<Value> {
     content(b)[1].as_array().cloned().unwrap_or_default()

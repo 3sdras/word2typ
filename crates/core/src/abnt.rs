@@ -203,7 +203,9 @@ fn corpo(blocks: Vec<Value>) -> Vec<Value> {
             "Para" | "Plain" => {
                 let texto = ast::block_text(&b);
                 let anterior_e_ilustracao = out.last().map_or(false, |p| {
-                    matches!(ast::tag(p), "Figure" | "Table") || tem_imagem(p)
+                    matches!(ast::tag(p), "Figure" | "Table")
+                        || tem_imagem(p)
+                        || (ast::tag(p) == "RawBlock" && ast::content(p)[1].as_str() == Some(crate::comum::FIM_FIGURA))
                 });
                 if anterior_e_ilustracao && texto.trim_start().to_lowercase().starts_with("fonte:") {
                     let resto = ast::strip_leading_words(ast::para_inlines(&b).unwrap(), 1);

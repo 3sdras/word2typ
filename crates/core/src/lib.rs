@@ -3,6 +3,7 @@
 
 pub mod abnt;
 pub mod ast;
+pub mod comum;
 pub mod compile;
 pub mod docx;
 pub mod ferrmat;
@@ -65,14 +66,29 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     let pasta = op.pasta_saida.canonicalize()?;
     let entrada = op.entrada.canonicalize().with_context(|| format!("arquivo não encontrado: {}", op.entrada.display()))?;
 
-    let mut doc = pandoc::read_docx(&entrada, &pasta)?;
-    let blocos: Vec<Value> = doc["blocks"].as_array().cloned().unwrap_or_default();
+    // Cópia do .docx com sombreamento, bordas e caixas de texto marcados como
+    // estilos, para que o pandoc os preserve.
+    let temp = pasta.join(".word2typ-entrada.docx");
+    let lido = match docx::preparar(&entrada, &temp) {
+        Ok(_) => pandoc::read_docx(&temp, &pasta),
+        Err(_) => pandoc::read_docx(&entrada, &pasta),
+    };
+    let _ = std::fs::remove_file(&temp);
+    let mut doc = lido?;
+    let mut blocos: Vec<Value> = doc["blocks"].as_array().cloned().unwrap_or_default();
+    let mut avisos = Vec::new();
+    let inferidos = comum::inferir_titulos(&mut blocos);
+    if inferidos > 0 {
+        avisos.push(format!(
+            "O Word não usa estilos de título; {inferidos} parágrafo(s) curtos em negrito viraram títulos. Confira."
+        ));
+    }
+    let blocos = comum::legendas(blocos);
     let props = docx::propriedades(&entrada);
     let titulo_docx = meta_texto(&doc["meta"], "title").or(props.titulo);
     let autor_docx = meta_texto(&doc["meta"], "author").or(props.autor);
 
     let mut sugestoes = Vec::new();
-    let mut avisos = Vec::new();
     let (preambulo, novos_blocos) = match &op.modo {
         Modo::Ferrmat { nivel } => {
             let versao = compile::versao_embutida("ferrmat").context("ferrmat não está embutido")?;

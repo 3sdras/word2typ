@@ -83,6 +83,13 @@ const MARCAS_FIM_PROVA: &[&str] = &["∎", "□", "■", "c.q.d.", "q.e.d.", "cq
 
 /// Caixa sugerida pelo nome de um estilo do Word.
 fn caixa_por_estilo(estilo: &str) -> Option<&'static str> {
+    use crate::docx::{ESTILO_BORDA, ESTILO_CAIXA_TEXTO, ESTILO_SOMBREADO};
+    if estilo == ESTILO_SOMBREADO || estilo == ESTILO_BORDA {
+        return Some("destaque");
+    }
+    if estilo == ESTILO_CAIXA_TEXTO {
+        return Some("nota");
+    }
     let e = estilo.to_lowercase();
     if e.contains("intense quote") || e.contains("citação intensa") || e.contains("destaque") {
         Some("destaque")
@@ -160,6 +167,23 @@ fn trecho(blocos: &[Value]) -> String {
     s
 }
 
+/// Se o primeiro parágrafo de uma caixa parece um título (curto, sem ponto
+/// final, seguido de mais conteúdo), tira-o do corpo e o devolve.
+fn titulo_curto(inner: &mut Vec<Value>) -> Option<String> {
+    if inner.len() < 2 {
+        return None;
+    }
+    let primeiro = inner.first()?;
+    ast::para_inlines(primeiro)?;
+    let t = ast::block_text(primeiro).trim().to_string();
+    let palavras = t.split_whitespace().count();
+    if palavras == 0 || palavras > 8 || t.ends_with(['.', ';', ',']) {
+        return None;
+    }
+    inner.remove(0);
+    Some(t.trim_end_matches(':').to_string())
+}
+
 /// Desembrulha os `Div` de estilo que não viraram caixa, para o escritor
 /// Typst do pandoc não gerar blocos extras.
 fn desembrulhar(blocks: Vec<Value>) -> Vec<Value> {
@@ -191,6 +215,7 @@ pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<S
         }
     };
 
+    let blocks = ast::agrupar_estilos(blocks);
     let mut i = 0;
     while i < blocks.len() {
         let b = &blocks[i];
@@ -198,15 +223,16 @@ pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<S
         // 1. Estilo nomeado do Word.
         if let Some(estilo) = ast::custom_style(b) {
             if let Some(funcao) = caixa_por_estilo(&estilo) {
-                let inner = desembrulhar(ast::div_blocks(b));
+                let mut inner = desembrulhar(ast::div_blocks(b));
+                let titulo = titulo_curto(&mut inner);
                 sugestoes.push(Sugestao {
                     funcao: funcao.into(),
-                    titulo: None,
+                    titulo: titulo.clone(),
                     trecho: trecho(&inner),
                     confianca: Confianca::Alta,
                     motivo: format!("estilo do Word \"{estilo}\""),
                 });
-                out.push(abre(funcao, None));
+                out.push(abre(funcao, titulo.as_deref()));
                 out.extend(inner);
                 out.push(fecha());
                 // caixa forte: não conta para o espaçamento

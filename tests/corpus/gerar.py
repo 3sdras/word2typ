@@ -12,6 +12,8 @@ from pathlib import Path
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
 
 DIR = Path(__file__).resolve().parent
@@ -253,11 +255,152 @@ def gerar_dissertacao() -> Path:
     return destino
 
 
+_CAIXA_TEXTO_VML = """
+<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+     xmlns:v="urn:schemas-microsoft-com:vml"
+     xmlns:o="urn:schemas-microsoft-com:office:office">
+  <w:pict>
+    <v:shape id="CaixaTexto1" type="#_x0000_t202" filled="f" stroked="t"
+             style="position:relative;width:260pt;height:70pt;z-index:1">
+      <v:textbox>
+        <w:txbxContent>
+          <w:p><w:r><w:t>Caixa de texto</w:t></w:r></w:p>
+          <w:p><w:r><w:t>Conteúdo dentro da caixa de texto.</w:t></w:r></w:p>
+        </w:txbxContent>
+      </v:textbox>
+    </v:shape>
+  </w:pict>
+</w:r>
+"""
+
+
+def gerar_caixas() -> Path:
+    doc = Document()
+    _propriedades(doc, "Caixas desenhadas no Word", "Prof. Fulano")
+
+    doc.add_heading("Caixas desenhadas no Word", level=1)
+    doc.add_paragraph("Parágrafo normal antes da caixa sombreada.")
+
+    sombreado = doc.add_paragraph("Este parágrafo tem fundo colorido.")
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), "D9E2F3")
+    sombreado._p.get_or_add_pPr().append(shd)
+
+    doc.add_paragraph("Parágrafo normal entre o fundo e a borda.")
+
+    com_borda = doc.add_paragraph("Este parágrafo tem borda.")
+    pbdr = OxmlElement("w:pBdr")
+    for lado in ("top", "left", "bottom", "right"):
+        el = OxmlElement(f"w:{lado}")
+        el.set(qn("w:val"), "single")
+        el.set(qn("w:sz"), "4")
+        el.set(qn("w:space"), "4")
+        el.set(qn("w:color"), "auto")
+        pbdr.append(el)
+    com_borda._p.get_or_add_pPr().append(pbdr)
+
+    doc.add_paragraph("Parágrafo normal antes da caixa de texto.")
+
+    paragrafo_caixa = doc.add_paragraph()
+    paragrafo_caixa._p.append(parse_xml(_CAIXA_TEXTO_VML))
+
+    doc.add_paragraph("Parágrafo final do documento.")
+
+    destino = DIR / "caixas-word.docx"
+    doc.save(destino)
+    return destino
+
+
+def gerar_sem_estilos() -> Path:
+    doc = Document()
+    _propriedades(doc, "Texto sem estilos de título", "Prof. Fulano")
+
+    def negrito(texto: str) -> None:
+        doc.add_paragraph().add_run(texto).bold = True
+
+    negrito("INTRODUÇÃO")
+    doc.add_paragraph(
+        "Este documento foi escrito sem o uso de estilos de título, de modo que "
+        "todas as seções aparecem apenas como parágrafos comuns com formatação direta."
+    )
+    doc.add_paragraph(
+        "A ausência de estilos dificulta a identificação automática da estrutura "
+        "do texto, pois o leitor depende somente da aparência tipográfica."
+    )
+
+    negrito("Contexto histórico")
+    doc.add_paragraph(
+        "As primeiras discussões sobre a organização de textos científicos surgiram "
+        "em meio à expansão das universidades europeias ao longo da Idade Média."
+    )
+
+    negrito("CONCLUSÃO")
+    doc.add_paragraph(
+        "Assim, a estrutura do documento depende da leitura humana, e não de marcas "
+        "semânticas explícitas no arquivo."
+    )
+
+    p = doc.add_paragraph()
+    p.add_run("Importante").bold = True
+    p.add_run(" lembrar que o texto continua aqui.")
+
+    destino = DIR / "sem-estilos.docx"
+    doc.save(destino)
+    return destino
+
+
+def _garantir_estilo_legenda(doc: Document):
+    try:
+        return doc.styles["Caption"]
+    except KeyError:
+        estilo = doc.styles.add_style("Caption", WD_STYLE_TYPE.PARAGRAPH)
+        estilo.base_style = doc.styles["Normal"]
+        estilo.font.italic = True
+        estilo.font.size = Pt(9)
+        return estilo
+
+
+def gerar_legendas() -> Path:
+    doc = Document()
+    _propriedades(doc, "Legendas de figuras e tabelas", "Prof. Fulano")
+    _garantir_estilo_legenda(doc)
+
+    doc.add_heading("Resultados", level=1)
+    doc.add_paragraph("Os resultados obtidos são apresentados a seguir.")
+
+    doc.add_paragraph("Figura 1 – Gráfico de exemplo", style="Caption")
+    doc.add_picture(str(DIR / "_figura_tmp.png"), width=Cm(4))
+    doc.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+    doc.add_paragraph("Fonte: Elaborado pelo autor (2026).")
+
+    doc.add_paragraph("A tabela a seguir resume as notas registradas.")
+    doc.add_paragraph("Tabela 1 – Notas da turma", style="Caption")
+    tabela = doc.add_table(rows=3, cols=2)
+    tabela.style = "Table Grid"
+    valores = [["Estudante", "Nota"], ["Ana", "8,5"], ["Bruno", "7,0"]]
+    for i, linha in enumerate(valores):
+        for j, valor in enumerate(linha):
+            tabela.cell(i, j).text = valor
+    doc.add_paragraph("Fonte: Dados da pesquisa (2026).")
+
+    destino = DIR / "legendas.docx"
+    doc.save(destino)
+    return destino
+
+
 def main() -> None:
     figura = DIR / "_figura_tmp.png"
     figura.write_bytes(_png_bytes(200, 100))
     try:
-        for funcao in (gerar_apostila, gerar_dissertacao):
+        for funcao in (
+            gerar_apostila,
+            gerar_dissertacao,
+            gerar_caixas,
+            gerar_sem_estilos,
+            gerar_legendas,
+        ):
             destino = funcao()
             print(f"{destino.name}: {destino.stat().st_size} bytes")
     finally:

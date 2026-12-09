@@ -33,6 +33,11 @@ A saída fica em `<nome>-typst/`: `documento.typ`, `documento.pdf` e `midia/` (i
 - Numeração manual dos títulos ("1.2 Método") é removida; o abntyp numera sozinho.
 - Citação recuada vira `citacao-longa`; "Fonte: ..." logo abaixo de figura ou tabela vira `fonte[...]`.
 
+### Regras dos dois modos
+
+- Word sem estilos de título: parágrafos curtos, inteiros em negrito, viram títulos (nível 1 se em MAIÚSCULAS). O programa avisa quando faz isso.
+- Legendas no estilo "Legenda"/"Caption" ("Figura 1 – Gráfico") se juntam à imagem ou tabela vizinha num `#figure`; o rótulo "Figura 1 –" sai, porque o Typst numera sozinho.
+
 ### Como o modo ferrmat escolhe as caixas
 
 | Sinal no Word | Vira |
@@ -43,6 +48,8 @@ A saída fica em `<nome>-typst/`: `documento.typ`, `documento.pdf` e `midia/` (i
 | "Demonstração." até ∎ / □ / c.q.d. | `demonstracao` |
 | "Nota:", "Dica:", "Atenção:", "Importante:" ... | caixa (confiança média) |
 | Subseção "Resumo", "Síntese", "Pontos-chave" | `destaque` |
+| Parágrafo com sombreamento ou borda | `destaque` |
+| Caixa de texto do Word | `nota` (1ª linha curta vira título) |
 
 `--caixas conservador` usa só os sinais fortes; `generoso` aceita todos; `equilibrado` (padrão) evita caixas fracas coladas umas nas outras.
 
@@ -58,6 +65,8 @@ Para quem nunca usou Rust:
 cargo build --release
 ./target/release/word2typ tests/corpus/apostila.docx
 ```
+
+Testes: `cargo test`. Os testes de `crates/core/tests/corpus.rs` convertem cada `.docx` de `tests/corpus/`, compilam o PDF e comparam o `.typ` com `tests/gabaritos/`. Depois de uma mudança intencional, atualize os gabaritos com `WORD2TYP_ATUALIZAR=1 cargo test --test corpus` e revise o diff. Os gabaritos dependem da versão do pandoc (ver `tests/gabaritos/PANDOC_VERSION`).
 
 Para atualizar os pacotes embutidos para a versão mais recente do GitHub: `scripts/vendor-packages.sh` (depois recompile).
 
