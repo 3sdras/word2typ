@@ -53,7 +53,7 @@ Os objetivos deste trabalho são:
 A pesquisa foi conduzida em duas etapas: revisão documental e aplicação de questionário a estudantes de graduação.
 
 #citacao-longa[
-A clareza de um texto científico depende da organização de suas definições, teoremas e demonstrações, que devem ser identificados de forma inequívoca pelo leitor (AUTOR, 2020, p. 45).
+A clareza de um texto científico depende da organização de suas definições, teoremas e demonstrações, que devem ser identificados de forma inequívoca pelo leitor #cite(<autor2020>, supplement: [p. 45]).
 
 ]
 Os dados coletados foram organizados em planilhas e analisados de forma descritiva, com foco nas respostas mais recorrentes.
@@ -64,13 +64,6 @@ Os dados coletados foram organizados em planilhas e analisados de forma descriti
 Elaborado pelo autor (2026).
 
 ]
-#secao("REFERÊNCIAS")
-#[
-#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)
-AUTOR, A. Título do livro sobre álgebra linear. 2. ed. São Paulo: Editora Exemplo, 2020.
-
-SOBRENOME, N. Ensino de matemática com tecnologia. Revista Exemplo, Belo Horizonte, v. 10, n. 2, p. 33-48, 2019.
-
-]
+#abnt-bibliography(read("referencias.bib"), completa: true)
 #apendice("A", "Questionário")
 Este apêndice apresenta o questionário aplicado aos estudantes participantes da pesquisa.

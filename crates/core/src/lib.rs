@@ -9,6 +9,7 @@ pub mod compile;
 pub mod docx;
 pub mod ferrmat;
 pub mod pandoc;
+pub mod referencias;
 
 use std::path::{Path, PathBuf};
 
@@ -121,6 +122,9 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
             }
             let (b, rel) = abnt::montar(blocos, *tipo, &m, fonte, &versao);
             avisos.extend(rel.avisos);
+            if let Some(bib) = rel.bib {
+                std::fs::write(pasta.join("referencias.bib"), bib)?;
+            }
             (String::new(), b)
         }
     };

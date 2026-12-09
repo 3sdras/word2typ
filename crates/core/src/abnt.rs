@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::ast::{self, raw_typst};
+use crate::referencias;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -60,6 +61,10 @@ pub struct RelatorioAbnt {
     pub avisos: Vec<String>,
     pub palavras_chave: Vec<String>,
     pub palavras_chave_en: Vec<String>,
+    /// Conteúdo de `referencias.bib`, quando as referências do Word foram
+    /// reconhecidas.
+    #[serde(skip)]
+    pub bib: Option<String>,
 }
 
 /// Seções do Word reconhecidas pelo título.
@@ -842,6 +847,7 @@ pub fn montar(
     let mut agradecimentos: Option<Vec<Value>> = None;
     let mut dedicatoria: Option<Vec<Value>> = None;
     let mut texto: Vec<Value> = Vec::new();
+    let mut lista_ref: Option<referencias::Referencias> = None;
     let mut listas: Vec<&str> = Vec::new();
 
     for (cab, mut conteudo) in secoes {
@@ -880,17 +886,23 @@ pub fn montar(
             Especial::Agradecimentos => agradecimentos = Some(conteudo),
             Especial::Dedicatoria => dedicatoria = Some(sem_citacao(conteudo)),
             Especial::Referencias => {
-                texto.push(raw_typst("#secao(\"REFERÊNCIAS\")"));
-                // NBR 6023: alinhadas à esquerda, sem recuo, espaço simples e
-                // uma linha em branco entre elas.
-                texto.push(raw_typst(
-                    "#[\n#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)",
-                ));
-                texto.extend(conteudo);
-                texto.push(raw_typst("]"));
-                rel.avisos.push(
-                    "Referências copiadas como texto; confira a formatação (NBR 6023).".into(),
-                );
+                let r = referencias::converter(&conteudo);
+                if r.entradas.is_empty() {
+                    texto.push(raw_typst("#secao(\"REFERÊNCIAS\")"));
+                    // NBR 6023: alinhadas à esquerda, sem recuo, espaço simples e
+                    // uma linha em branco entre elas.
+                    texto.push(raw_typst(
+                        "#[\n#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)",
+                    ));
+                    texto.extend(conteudo);
+                    texto.push(raw_typst("]"));
+                    rel.avisos.push(
+                        "Referências copiadas como texto (nenhuma foi reconhecida); confira a formatação (NBR 6023).".into(),
+                    );
+                } else {
+                    emitir_referencias(&mut texto, &r, &mut rel);
+                    lista_ref = Some(r);
+                }
             }
             Especial::Apendice(l, nome) => {
                 texto.push(raw_typst(format!("#apendice(\"{l}\", {})", s(&nome))));
@@ -907,6 +919,15 @@ pub fn montar(
         }
     }
 
+    if let Some(r) = &lista_ref {
+        let orfas = referencias::ligar_citacoes(&mut texto, r);
+        if !orfas.is_empty() {
+            rel.avisos.push(format!(
+                "Citações sem referência correspondente na lista: {}. Confira autor e ano.",
+                orfas.join("; ")
+            ));
+        }
+    }
     let aprovacao = da_capa.aprovacao;
     let mut meta = meta.clone();
     let mut aproveitados = Vec::new();
@@ -1121,6 +1142,37 @@ fn folha_aprovacao(ap: Option<Aprovacao>, orientador: Option<&str>, rotulo: Opti
         .collect();
     f += &format!("  banca: ({},),\n)", membros.join(", "));
     f
+}
+
+/// Referências reconhecidas → `#abnt-bibliography` com o `.bib` gerado. Se
+/// alguma ficou como texto, usa `itens:` para manter a ordem do Word.
+fn emitir_referencias(texto: &mut Vec<Value>, r: &referencias::Referencias, rel: &mut RelatorioAbnt) {
+    rel.bib = Some(r.bib.clone());
+    if r.manuais.is_empty() {
+        texto.push(raw_typst("#abnt-bibliography(read(\"referencias.bib\"), completa: true)"));
+    } else {
+        texto.push(raw_typst("#abnt-bibliography(read(\"referencias.bib\"), completa: true, itens: ("));
+        for item in &r.itens {
+            match item {
+                referencias::Item::Chave(k) => texto.push(raw_typst(format!("<{k}>,"))),
+                referencias::Item::Texto(b) => {
+                    texto.push(raw_typst("["));
+                    texto.push(b.clone());
+                    texto.push(raw_typst("],"));
+                }
+            }
+        }
+        texto.push(raw_typst("))"));
+        rel.avisos.push(format!(
+            "{} referência(s) não reconhecida(s) ficaram como texto, sem formatação automática: {}.",
+            r.manuais.len(),
+            r.manuais.iter().map(|m| format!("\"{m}…\"")).collect::<Vec<_>>().join("; ")
+        ));
+    }
+    rel.avisos.push(format!(
+        "{} referência(s) convertidas para referencias.bib e formatadas pelo abntyp (NBR 6023). Confira a lista.",
+        r.entradas.len()
+    ));
 }
 
 fn cab_is_some(secoes: &[(Option<Value>, Vec<Value>)]) -> bool {

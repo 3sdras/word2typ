@@ -16,3 +16,4 @@ anyhow.workspace = true
 include_dir.workspace = true
 zip.workspace = true
 quick-xml.workspace = true
+regex = "1"

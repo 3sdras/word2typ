@@ -57,14 +57,7 @@ Autoria própria
 Autoria própria
 
 ]
-#secao("REFERÊNCIAS")
-#[
-#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)
-SILVA, A. Jogos na escola. São Paulo: Ática, 2020.
-
-SOUZA, M. Matemática lúdica. Rio de Janeiro: LTC, 2018.
-
-]
+#abnt-bibliography(read("referencias.bib"), completa: true)
 #apendice("A", "Questionário")
 Escola Estadual Exemplo
 

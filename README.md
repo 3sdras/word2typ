@@ -5,6 +5,10 @@ Converte arquivos do Word (`.docx`) em **Typst** e **PDF**, com duas saídas:
 - **ferrmat**: para **documentos informais** (apostilas, notas de aula, listas de exercícios, materiais didáticos). Tema `tema-periodico-ardosia` e caixas (nota, dica, atenção, destaque, teorema, definição...) inseridas onde a heurística recomenda. Não use para TCC.
 - **ABNT**: documento montado com o [abntyp](https://github.com/3sdras/abntyp): TCC, dissertação, tese, projeto de pesquisa, relatório técnico ou artigo. Para TCC, dissertação e tese o word2typ gera a folha de aprovação (NBR 14724), aproveitando data e banca do Word quando houver, e deixa escolher entre "Orientador" e "Orientadora" (idem para coorientador).
 
+### Referências no modo ABNT
+
+As referências do Word viram um arquivo `referencias.bib` ao lado do `.typ`, e o abntyp as formata pela NBR 6023 (estilo CSL do pacote). O word2typ reconhece livro, artigo de periódico, capítulo, trabalho em evento, TCC/dissertação/tese e página da internet, com ou sem o título em negrito. O que não for reconhecido com segurança (por exemplo, órgão com subordinação, como "BRASIL. Ministério da Educação.", "et al." e intervalo de meses) continua como texto, na mesma posição da lista, e aparece nos avisos. As citações do texto com autoria e ano que batem com uma única referência, como "(Santos, 2024, p. 11)" e "Rocha (2009, p. 205)", passam a apontar para ela; as que não têm referência na lista também aparecem nos avisos.
+
 O compilador Typst e os pacotes ([abntyp](https://github.com/3sdras/abntyp), [ferrmat](https://github.com/3sdras/ferrmat) e as dependências deles) vão **dentro** do programa: nada é baixado na hora de converter.
 
 > Estado atual: **fase 4**. Interface gráfica e CLI prontas; os instaladores para Linux, macOS e Windows saem em [Releases](https://github.com/3sdras/word2typ/releases) (ainda sem assinatura digital).

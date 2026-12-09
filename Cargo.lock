@@ -6736,6 +6736,7 @@ dependencies = [
  "anyhow",
  "include_dir",
  "quick-xml 0.37.5",
+ "regex",
  "serde",
  "serde_json",
  "typst",
