@@ -10,17 +10,20 @@ use serde_json::Value;
 /// Caminho do executável do pandoc.
 ///
 /// Ordem: variável `WORD2TYP_PANDOC`, pandoc ao lado do executável do app
-/// (como o instalador o coloca) e, por fim, `pandoc` no PATH.
+/// (o instalador o põe lá como `word2typ-pandoc`, para não colidir com um
+/// pandoc do sistema em /usr/bin) e, por fim, `pandoc` no PATH.
 pub fn pandoc_path() -> PathBuf {
     if let Ok(p) = std::env::var("WORD2TYP_PANDOC") {
         return PathBuf::from(p);
     }
     if let Ok(exe) = std::env::current_exe() {
-        let name = if cfg!(windows) { "pandoc.exe" } else { "pandoc" };
+        let ext = if cfg!(windows) { ".exe" } else { "" };
         if let Some(dir) = exe.parent() {
-            let candidate = dir.join(name);
-            if candidate.is_file() {
-                return candidate;
+            for name in ["word2typ-pandoc", "pandoc"] {
+                let candidate = dir.join(format!("{name}{ext}"));
+                if candidate.is_file() {
+                    return candidate;
+                }
             }
         }
     }

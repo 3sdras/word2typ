@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Baixa o pandoc oficial (github.com/jgm/pandoc) para embutir no app.
 # Uso: scripts/baixar-pandoc.sh <target-triple>   (ex.: x86_64-unknown-linux-gnu)
-# Resultado: crates/app/binaries/pandoc-<triple>[.exe], o nome que o Tauri
+# Resultado: crates/app/binaries/word2typ-pandoc-<triple>[.exe], o nome que o Tauri
 # espera para um "sidecar" (bundle.externalBin em tauri.release.conf.json).
 set -euo pipefail
 
@@ -32,7 +32,7 @@ esac
 EXT=""; [[ "$TRIPLE" == *windows* ]] && EXT=".exe"
 BIN="$(find "$TMP" -type f -name "pandoc$EXT" | head -n1)"
 mkdir -p "$DESTINO"
-cp "$BIN" "$DESTINO/pandoc-$TRIPLE$EXT"
-chmod +x "$DESTINO/pandoc-$TRIPLE$EXT"
+cp "$BIN" "$DESTINO/word2typ-pandoc-$TRIPLE$EXT"
+chmod +x "$DESTINO/word2typ-pandoc-$TRIPLE$EXT"
 rm -rf "$TMP"
-echo "pandoc $VERSAO -> $DESTINO/pandoc-$TRIPLE$EXT"
+echo "pandoc $VERSAO -> $DESTINO/word2typ-pandoc-$TRIPLE$EXT"

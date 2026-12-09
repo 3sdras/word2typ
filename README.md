@@ -94,7 +94,7 @@ O workflow `.github/workflows/release.yml` compila os instaladores nos três sis
 1. Ajuste a versão em `crates/app/tauri.conf.json` (e nos `Cargo.toml`, se quiser).
 2. Em *Actions > release > Run workflow*, ou com uma tag: `git tag v0.1.0 && git push origin v0.1.0`.
 
-O pandoc embutido é baixado por `scripts/baixar-pandoc.sh`, na versão de `tests/gabaritos/PANDOC_VERSION`. Para testar o app com ele localmente: `scripts/baixar-pandoc.sh x86_64-unknown-linux-gnu` e `WORD2TYP_PANDOC=crates/app/binaries/pandoc-x86_64-unknown-linux-gnu`. As licenças das bibliotecas Rust mostradas em *Sobre* são geradas por `scripts/licencas-rust.sh` (rode de novo ao mudar dependências).
+O pandoc embutido é baixado por `scripts/baixar-pandoc.sh`, na versão de `tests/gabaritos/PANDOC_VERSION`. Para testar o app com ele localmente: `scripts/baixar-pandoc.sh x86_64-unknown-linux-gnu` e `WORD2TYP_PANDOC=crates/app/binaries/word2typ-pandoc-x86_64-unknown-linux-gnu`. As licenças das bibliotecas Rust mostradas em *Sobre* são geradas por `scripts/licencas-rust.sh` (rode de novo ao mudar dependências).
 
 Para atualizar os pacotes embutidos para a versão mais recente do GitHub: `scripts/vendor-packages.sh` (depois recompile).
 

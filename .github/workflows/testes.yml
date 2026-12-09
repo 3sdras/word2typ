@@ -16,7 +16,7 @@ jobs:
       - name: pandoc
         run: |
           scripts/baixar-pandoc.sh x86_64-unknown-linux-gnu
-          echo "WORD2TYP_PANDOC=$PWD/crates/app/binaries/pandoc-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+          echo "WORD2TYP_PANDOC=$PWD/crates/app/binaries/word2typ-pandoc-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --all
