@@ -7,7 +7,15 @@ Converte arquivos do Word (`.docx`) em **Typst** e **PDF**, com duas saídas:
 
 O compilador Typst e os pacotes ([abntyp](https://github.com/3sdras/abntyp), [ferrmat](https://github.com/3sdras/ferrmat) e as dependências deles) vão **dentro** do programa: nada é baixado na hora de converter.
 
-> Estado atual: **fase 3**, com interface gráfica (Tauri) e CLI. Os instaladores para Linux, macOS e Windows vêm na fase 4; por enquanto é preciso compilar (veja abaixo).
+> Estado atual: **fase 4**. Interface gráfica e CLI prontas; os instaladores para Linux, macOS e Windows saem em [Releases](https://github.com/3sdras/word2typ/releases) (ainda sem assinatura digital).
+
+## Instalação
+
+Baixe o instalador do seu sistema em [Releases](https://github.com/3sdras/word2typ/releases). O pandoc já vai junto.
+
+- **Windows**: `.msi` ou `-setup.exe`. Como o instalador não é assinado, o SmartScreen avisa: clique em *Mais informações > Executar assim mesmo*.
+- **macOS**: `.dmg` (`aarch64` para Apple Silicon, `x64` para Intel). Na primeira vez, clique com o botão direito no app e escolha *Abrir* (ou rode `xattr -cr /Applications/word2typ.app`).
+- **Linux**: `.AppImage` (qualquer distribuição), `.deb` ou `.rpm`.
 
 ## Interface gráfica
 
@@ -67,7 +75,7 @@ A saída fica em `<nome>-typst/`: `documento.typ`, `documento.pdf` e `midia/` (i
 Para quem nunca usou Rust:
 
 1. Instale o Rust pelo [rustup](https://rustup.rs) (Windows, macOS e Linux).
-2. Instale o [pandoc](https://pandoc.org/installing.html) (versão 3.1 ou mais nova). O programa procura o pandoc, nesta ordem: variável `WORD2TYP_PANDOC`, ao lado do executável, no `PATH`.
+2. Instale o [pandoc](https://pandoc.org/installing.html) (versão 3.1 ou mais nova; os gabaritos de teste usam a 3.14, a mesma do instalador). O programa procura o pandoc, nesta ordem: variável `WORD2TYP_PANDOC`, ao lado do executável, no `PATH`.
 3. Na pasta do projeto:
 
 ```sh
@@ -78,6 +86,15 @@ cargo build --release -p word2typ
 Interface gráfica: `cargo run --release -p word2typ-app`. No Linux, antes, instale as bibliotecas do Tauri (Ubuntu/Debian: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev`); no macOS e no Windows não há passo extra ([guia do Tauri](https://v2.tauri.app/start/prerequisites/)). `cargo run -p word2typ-app -- arquivo.docx` já abre e converte o arquivo.
 
 Testes: `cargo test`. Os testes de `crates/core/tests/corpus.rs` convertem cada `.docx` de `tests/corpus/`, compilam o PDF e comparam o `.typ` com `tests/gabaritos/`. Depois de uma mudança intencional, atualize os gabaritos com `WORD2TYP_ATUALIZAR=1 cargo test --test corpus` e revise o diff. Os gabaritos dependem da versão do pandoc (ver `tests/gabaritos/PANDOC_VERSION`).
+
+### Gerar um release
+
+O workflow `.github/workflows/release.yml` compila os instaladores nos três sistemas e os anexa a um release em **rascunho** (nada fica público até você clicar em *Publish release*). Para disparar:
+
+1. Ajuste a versão em `crates/app/tauri.conf.json` (e nos `Cargo.toml`, se quiser).
+2. Em *Actions > release > Run workflow*, ou com uma tag: `git tag v0.1.0 && git push origin v0.1.0`.
+
+O pandoc embutido é baixado por `scripts/baixar-pandoc.sh`, na versão de `tests/gabaritos/PANDOC_VERSION`. Para testar o app com ele localmente: `scripts/baixar-pandoc.sh x86_64-unknown-linux-gnu` e `WORD2TYP_PANDOC=crates/app/binaries/pandoc-x86_64-unknown-linux-gnu`. As licenças das bibliotecas Rust mostradas em *Sobre* são geradas por `scripts/licencas-rust.sh` (rode de novo ao mudar dependências).
 
 Para atualizar os pacotes embutidos para a versão mais recente do GitHub: `scripts/vendor-packages.sh` (depois recompile).
 
