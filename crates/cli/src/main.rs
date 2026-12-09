@@ -1,0 +1,127 @@
+//! CLI de prova de conceito do word2typ.
+//!
+//! Exemplos:
+//!   word2typ apostila.docx --modo ferrmat
+//!   word2typ tese.docx --modo abnt --tipo dissertacao --instituicao "UFJ" --local Jataí
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use word2typ_core::{converter, Metadados, Modo, NivelCaixas, Opcoes, TipoAbnt};
+
+const AJUDA: &str = "\
+uso: word2typ <arquivo.docx> [opções]
+
+  --modo ferrmat|abnt        saída (padrão: ferrmat)
+  --saida <pasta>            pasta de saída (padrão: <nome>-typst ao lado do .docx)
+  --sem-pdf                  só gera o .typ
+
+modo ferrmat:
+  --caixas conservador|equilibrado|generoso   (padrão: equilibrado)
+
+modo abnt:
+  --tipo tcc|dissertacao|tese|projeto|relatorio|artigo   (padrão: tcc)
+  --fonte <nome>             fonte instalada (padrão: Times New Roman)
+  --titulo, --subtitulo, --autor, --instituicao, --faculdade, --programa,
+  --local, --ano, --orientador, --coorientador, --natureza, --objetivo
+  --listar-fontes            mostra as fontes disponíveis e sai
+";
+
+fn main() -> ExitCode {
+    match executar() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("erro: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn executar() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("{AJUDA}");
+        return Ok(());
+    }
+    if args.iter().any(|a| a == "--listar-fontes") {
+        for f in word2typ_core::compile::fontes_disponiveis() {
+            println!("{f}");
+        }
+        return Ok(());
+    }
+
+    let mut entrada: Option<PathBuf> = None;
+    let mut modo = "ferrmat".to_string();
+    let mut saida: Option<PathBuf> = None;
+    let mut gerar_pdf = true;
+    let mut nivel = NivelCaixas::Equilibrado;
+    let mut tipo = TipoAbnt::Tcc;
+    let mut fonte = "Times New Roman".to_string();
+    let mut meta = Metadados::default();
+
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        let mut valor = || it.next().ok_or_else(|| anyhow::anyhow!("falta valor para {a}"));
+        match a.as_str() {
+            "--modo" => modo = valor()?,
+            "--saida" => saida = Some(valor()?.into()),
+            "--sem-pdf" => gerar_pdf = false,
+            "--caixas" => {
+                nivel = match valor()?.as_str() {
+                    "conservador" => NivelCaixas::Conservador,
+                    "generoso" => NivelCaixas::Generoso,
+                    _ => NivelCaixas::Equilibrado,
+                }
+            }
+            "--tipo" => {
+                let v = valor()?;
+                tipo = TipoAbnt::from_str(&v).ok_or_else(|| anyhow::anyhow!("tipo desconhecido: {v}"))?;
+            }
+            "--fonte" => fonte = valor()?,
+            "--titulo" => meta.titulo = Some(valor()?),
+            "--subtitulo" => meta.subtitulo = Some(valor()?),
+            "--autor" => meta.autor = Some(valor()?),
+            "--instituicao" => meta.instituicao = Some(valor()?),
+            "--faculdade" => meta.faculdade = Some(valor()?),
+            "--programa" => meta.programa = Some(valor()?),
+            "--local" => meta.local = Some(valor()?),
+            "--ano" => meta.ano = Some(valor()?.parse()?),
+            "--orientador" => meta.orientador = Some(valor()?),
+            "--coorientador" => meta.coorientador = Some(valor()?),
+            "--natureza" => meta.natureza = Some(valor()?),
+            "--objetivo" => meta.objetivo = Some(valor()?),
+            _ if a.starts_with("--") => anyhow::bail!("opção desconhecida: {a}"),
+            _ => entrada = Some(a.into()),
+        }
+    }
+
+    let entrada = entrada.ok_or_else(|| anyhow::anyhow!("informe o arquivo .docx"))?;
+    let pasta_saida = saida.unwrap_or_else(|| {
+        let nome = entrada.file_stem().unwrap_or_default().to_string_lossy();
+        entrada.with_file_name(format!("{nome}-typst"))
+    });
+    let modo = match modo.as_str() {
+        "ferrmat" => Modo::Ferrmat { nivel },
+        "abnt" => Modo::Abnt { tipo, meta, fonte },
+        m => anyhow::bail!("modo desconhecido: {m}"),
+    };
+
+    let r = converter(&Opcoes { entrada, pasta_saida, modo, gerar_pdf })?;
+    println!("Typst: {}", r.typ.display());
+    if let Some(p) = &r.pdf {
+        println!("PDF:   {}", p.display());
+    }
+    if !r.sugestoes.is_empty() {
+        println!("\nCaixas inseridas ({}):", r.sugestoes.len());
+        for s in &r.sugestoes {
+            println!("  - {} ({:?}, {}): {}", s.funcao, s.confianca, s.motivo, s.trecho);
+        }
+    }
+    if !r.avisos.is_empty() {
+        println!("\nAvisos:");
+        for a in &r.avisos {
+            println!("  - {a}");
+        }
+    }
+    Ok(())
+}

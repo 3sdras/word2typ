@@ -1,0 +1,9 @@
+[package]
+name = "word2typ"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+word2typ-core = { path = "../core" }
+anyhow.workspace = true

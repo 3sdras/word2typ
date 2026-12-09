@@ -1,0 +1,81 @@
+# word2typ
+
+Converte arquivos do Word (`.docx`) em **Typst** e **PDF**, com duas saídas:
+
+- **ferrmat**: tema `tema-periodico-ardosia` e caixas (nota, dica, atenção, destaque, teorema, definição...) inseridas onde a heurística recomenda.
+- **ABNT**: documento montado com o [abntyp](https://github.com/3sdras/abntyp): TCC, dissertação, tese, projeto de pesquisa, relatório técnico ou artigo.
+
+O compilador Typst e os pacotes ([abntyp](https://github.com/3sdras/abntyp), [ferrmat](https://github.com/3sdras/ferrmat) e as dependências deles) vão **dentro** do programa: nada é baixado na hora de converter.
+
+> Estado atual: **fase 1**, uma CLI de prova de conceito. A interface gráfica (Tauri) vem na fase 3.
+
+## Uso (CLI)
+
+```sh
+# apostila com caixas (modo ferrmat)
+word2typ apostila.docx --modo ferrmat --caixas equilibrado
+
+# dissertação no padrão ABNT
+word2typ dissertacao.docx --modo abnt --tipo dissertacao \
+  --instituicao "Universidade Federal de Jataí" --programa "PROFMAT" \
+  --local "Jataí" --orientador "Prof. Dr. Fulano" --fonte "Times New Roman"
+
+# fontes que o programa enxerga (para escolher a fonte ABNT)
+word2typ --listar-fontes
+```
+
+A saída fica em `<nome>-typst/`: `documento.typ`, `documento.pdf` e `midia/` (imagens extraídas do Word). `word2typ --help` lista todas as opções.
+
+### Como o modo ABNT trata o Word
+
+- Tudo antes do primeiro título de nível 1 (capa e folha de rosto feitas à mão) é descartado: o abntyp gera os seus.
+- Seções reconhecidas pelo título: **Resumo**, **Abstract** (com "Palavras-chave:" / "Keywords:"), **Agradecimentos**, **Dedicatória**, **Referências**, **Apêndice A – ...**, **Anexo A – ...**. Sumário e listas são descartados.
+- Numeração manual dos títulos ("1.2 Método") é removida; o abntyp numera sozinho.
+- Citação recuada vira `citacao-longa`; "Fonte: ..." logo abaixo de figura ou tabela vira `fonte[...]`.
+
+### Como o modo ferrmat escolhe as caixas
+
+| Sinal no Word | Vira |
+| --- | --- |
+| Estilo de parágrafo "Nota", "Dica", "Atenção", "Destaque", "Citação intensa" | caixa correspondente |
+| Tabela de uma única célula | `nota` (1ª linha em negrito vira título) |
+| "Teorema 1.", "Definição 2.1 (Nome).", "Exemplo 3." ... | ambiente do ferrmat |
+| "Demonstração." até ∎ / □ / c.q.d. | `demonstracao` |
+| "Nota:", "Dica:", "Atenção:", "Importante:" ... | caixa (confiança média) |
+| Subseção "Resumo", "Síntese", "Pontos-chave" | `destaque` |
+
+`--caixas conservador` usa só os sinais fortes; `generoso` aceita todos; `equilibrado` (padrão) evita caixas fracas coladas umas nas outras.
+
+## Compilar a partir do código
+
+Para quem nunca usou Rust:
+
+1. Instale o Rust pelo [rustup](https://rustup.rs) (Windows, macOS e Linux).
+2. Instale o [pandoc](https://pandoc.org/installing.html) (versão 3.1 ou mais nova). O programa procura o pandoc, nesta ordem: variável `WORD2TYP_PANDOC`, ao lado do executável, no `PATH`.
+3. Na pasta do projeto:
+
+```sh
+cargo build --release
+./target/release/word2typ tests/corpus/apostila.docx
+```
+
+Para atualizar os pacotes embutidos para a versão mais recente do GitHub: `scripts/vendor-packages.sh` (depois recompile).
+
+## Estrutura
+
+```
+crates/core/   núcleo: leitura do .docx, regras dos modos, compilação Typst
+crates/cli/    a linha de comando
+assets/packages/  pacotes Typst embutidos (abntyp, ferrmat e dependências)
+assets/fonts/     fontes embutidas (Linux Biolinum/Libertine, para o ferrmat)
+tests/corpus/     .docx de teste e o script que os gera
+```
+
+## Licenças
+
+O word2typ é MIT. Componentes de terceiros:
+
+- Compilador [Typst](https://github.com/typst/typst): Apache-2.0.
+- abntyp e ferrmat: MIT. cetz, oxifmt, touying, uniwarn: ver `LICENSE` em cada pasta de `assets/packages/preview/`.
+- Linux Biolinum e Linux Libertine: GPL com exceção de fonte e SIL OFL 1.1 (`assets/fonts/licencas/`).
+- [pandoc](https://github.com/jgm/pandoc) (distribuído junto nos instaladores, a partir da fase 4): GPL-2.0-or-later; código-fonte em <https://github.com/jgm/pandoc>.

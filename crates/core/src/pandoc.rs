@@ -1,0 +1,64 @@
+//! Chamadas ao pandoc, usado só como leitor de .docx e escritor de Typst.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{bail, Context, Result};
+use serde_json::Value;
+
+/// Caminho do executável do pandoc.
+///
+/// Ordem: variável `WORD2TYP_PANDOC`, pandoc ao lado do executável do app
+/// (como o instalador o coloca) e, por fim, `pandoc` no PATH.
+pub fn pandoc_path() -> PathBuf {
+    if let Ok(p) = std::env::var("WORD2TYP_PANDOC") {
+        return PathBuf::from(p);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let name = if cfg!(windows) { "pandoc.exe" } else { "pandoc" };
+        if let Some(dir) = exe.parent() {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from("pandoc")
+}
+
+/// Lê o .docx e devolve a árvore do pandoc em JSON.
+/// As imagens são extraídas para `<pasta_saida>/midia/`, com caminhos relativos.
+pub fn read_docx(docx: &Path, pasta_saida: &Path) -> Result<Value> {
+    let out = Command::new(pandoc_path())
+        .arg(docx)
+        .args(["-f", "docx+styles", "-t", "json", "--extract-media=midia"])
+        .current_dir(pasta_saida)
+        .output()
+        .context("não foi possível executar o pandoc (instale-o ou defina WORD2TYP_PANDOC)")?;
+    if !out.status.success() {
+        bail!("pandoc falhou ao ler o .docx: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    serde_json::from_slice(&out.stdout).context("saída JSON do pandoc inválida")
+}
+
+/// Converte a árvore (já transformada) em Typst, sem cabeçalho (só o corpo).
+pub fn write_typst(doc: &Value) -> Result<String> {
+    let mut child = Command::new(pandoc_path())
+        .args(["-f", "json", "-t", "typst", "--wrap=preserve"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("não foi possível executar o pandoc")?;
+    let input = serde_json::to_vec(doc)?;
+    let mut stdin = child.stdin.take().expect("stdin configurado");
+    // Escreve em outra thread para não travar se a saída encher o buffer.
+    let writer = std::thread::spawn(move || stdin.write_all(&input));
+    let out = child.wait_with_output()?;
+    writer.join().expect("thread de escrita")?;
+    if !out.status.success() {
+        bail!("pandoc falhou ao gerar Typst: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    Ok(String::from_utf8(out.stdout)?)
+}
