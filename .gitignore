@@ -3,3 +3,4 @@
 /tests/corpus/*-typst/
 .DS_Store
 /crates/app/gen/
+/crates/app/binaries/

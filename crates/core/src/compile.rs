@@ -16,7 +16,7 @@ use typst_kit::fonts::{self, FontStore};
 
 /// Pacotes do Typst Universe embutidos no executável
 /// (`assets/packages/<namespace>/<nome>/<versão>/`).
-static PACOTES: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../assets/packages");
+pub static PACOTES: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../assets/packages");
 
 /// Fontes extras embutidas (por exemplo, Linux Biolinum para o ferrmat).
 static FONTES: Dir = include_dir!("$CARGO_MANIFEST_DIR/../../assets/fonts");

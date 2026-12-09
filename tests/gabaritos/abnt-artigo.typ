@@ -41,7 +41,7 @@ A clareza de um texto científico depende da organização de suas definições,
 ]
 Os dados coletados foram organizados em planilhas e analisados de forma descritiva, com foco nas respostas mais recorrentes.
 
-#image("midia/media/image1.png", width: 1.968503937007874in, height: 0.984251968503937in)
+#box(image("midia/media/image1.png", height: 0.98425in, width: 1.9685in))
 
 #fonte[
 Elaborado pelo autor (2026).

@@ -490,7 +490,30 @@ function ligarEventos() {
 
 /* ---------- inicialização ---------- */
 
+// ---- Sobre ----
+let sobreDados = null;
+
+async function abrirSobre() {
+  if (!sobreDados) {
+    try { sobreDados = await invoke('sobre'); } catch (e) { mostrarErro(e); return; }
+    $('sobre-versao').textContent = sobreDados.versao;
+    const corpo = $('sobre-comp');
+    corpo.replaceChildren(...sobreDados.componentes.map((c) => {
+      const link = h('a', { href: '#' }, c.nome);
+      link.addEventListener('click', (e) => { e.preventDefault(); invoke('abrir_url', { url: c.url }).catch(mostrarErro); });
+      return h('tr', {}, h('td', {}, link), h('td', {}, c.versao || '—'), h('td', {}, c.licenca));
+    }));
+    const sel = $('sobre-sel');
+    sel.replaceChildren(...sobreDados.textos.map((t, i) => h('option', { value: String(i) }, t.titulo)));
+    sel.addEventListener('change', () => { $('sobre-texto').textContent = sobreDados.textos[+sel.value].texto; });
+    $('sobre-texto').textContent = sobreDados.textos[0]?.texto ?? '';
+  }
+  $('dlg-sobre').showModal();
+}
+
 async function iniciar() {
+  $('btn-sobre').addEventListener('click', abrirSobre);
+  $('btn-sobre-fechar').addEventListener('click', () => $('dlg-sobre').close());
   carregarPersistidos();
   ligarEventos();
   render();

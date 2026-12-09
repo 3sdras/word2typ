@@ -83,6 +83,90 @@ fn so_imagem(b: &Value) -> bool {
     })
 }
 
+/// Aproxima a árvore de pandocs novos (3.2+) da forma que as regras esperam,
+/// para o resultado não depender da versão:
+/// - `Figure` com legenda vira legenda (Div "caption") + parágrafo da imagem;
+/// - legenda embutida em `Table` sai para um Div "caption" antes da tabela;
+/// - Divs de estilo dentro de itens de lista ("List Bullet") são desfeitos.
+pub fn normalizar(blocks: Vec<Value>) -> Vec<Value> {
+    let mut out = Vec::with_capacity(blocks.len());
+    for b in blocks {
+        match ast::tag(&b) {
+            "Figure" => {
+                let c = ast::content(&b);
+                out.extend(legenda_como_div(&c[1][1]));
+                for corpo in c[2].as_array().cloned().unwrap_or_default() {
+                    // A imagem vem como Plain; as regras procuram Para.
+                    if ast::tag(&corpo) == "Plain" {
+                        out.push(ast::para(ast::content(&corpo).as_array().cloned().unwrap_or_default()));
+                    } else {
+                        out.extend(normalizar(vec![corpo]));
+                    }
+                }
+            }
+            "Table" => {
+                let mut t = b.clone();
+                let legenda = t["c"][1][1].take();
+                t["c"][1] = json!([null, []]);
+                out.extend(legenda_como_div(&legenda));
+                out.push(t);
+            }
+            "Div" => {
+                let mut d = b.clone();
+                let filhos = d["c"][1].take().as_array().cloned().unwrap_or_default();
+                d["c"][1] = Value::Array(normalizar(filhos));
+                out.push(d);
+            }
+            "BulletList" | "OrderedList" => {
+                let mut l = b.clone();
+                let itens = if ast::tag(&b) == "BulletList" { &mut l["c"] } else { &mut l["c"][1] };
+                if let Some(itens) = itens.as_array_mut() {
+                    for item in itens.iter_mut() {
+                        let blocos = item.as_array().cloned().unwrap_or_default();
+                        *item = Value::Array(sem_divs_de_estilo(normalizar(blocos)));
+                    }
+                }
+                out.push(l);
+            }
+            "BlockQuote" => {
+                let filhos = ast::content(&b).as_array().cloned().unwrap_or_default();
+                out.push(json!({"t": "BlockQuote", "c": normalizar(filhos)}));
+            }
+            _ => out.push(b),
+        }
+    }
+    out
+}
+
+/// Blocos da legenda como um Div de estilo "caption" (vazio se não houver).
+fn legenda_como_div(blocos: &Value) -> Vec<Value> {
+    let blocos = blocos.as_array().cloned().unwrap_or_default();
+    if blocos.is_empty() {
+        return vec![];
+    }
+    if blocos.len() == 1 && e_legenda(&blocos[0]).is_some() {
+        return blocos;
+    }
+    vec![json!({"t": "Div", "c": [["", [], [["custom-style", "caption"]]], blocos]})]
+}
+
+/// Troca Divs que só carregam um estilo do Word pelo conteúdo deles.
+fn sem_divs_de_estilo(blocks: Vec<Value>) -> Vec<Value> {
+    let mut out = Vec::new();
+    for b in blocks {
+        let so_estilo = ast::tag(&b) == "Div"
+            && ast::custom_style(&b).is_some()
+            && b["c"][0][0].as_str() == Some("")
+            && b["c"][0][1].as_array().map_or(true, |a| a.is_empty());
+        if so_estilo {
+            out.extend(sem_divs_de_estilo(ast::div_blocks(&b)));
+        } else {
+            out.push(b);
+        }
+    }
+    out
+}
+
 /// Liga legendas do Word (estilo "Legenda"/"Caption") à figura ou tabela
 /// vizinha: imagens viram `#figure(caption: ...)`, tabelas recebem a legenda.
 pub fn legendas(blocks: Vec<Value>) -> Vec<Value> {

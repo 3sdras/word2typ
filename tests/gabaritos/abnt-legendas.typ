@@ -20,7 +20,7 @@
 Os resultados obtidos são apresentados a seguir.
 
 #figure(kind: image, caption: [Gráfico de exemplo])[
-#image("midia/media/image1.png", width: 1.5748031496062993in, height: 0.7874015748031497in)
+#box(image("midia/media/image1.png", height: 0.7874in, width: 1.5748in))
 
 ] // fim da figura
 #fonte[

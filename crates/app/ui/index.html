@@ -14,7 +14,10 @@
       <span class="brand-name">word2typ</span>
       <span class="brand-sub">Word → Typst e PDF</span>
     </div>
-    <div class="topbar-right muted" id="pandoc-versao"></div>
+    <div class="topbar-right">
+      <span id="pandoc-versao"></span>
+      <button type="button" class="btn-topbar" id="btn-sobre">Sobre</button>
+    </div>
   </header>
 
   <div id="banner-pandoc" class="banner banner-warn" role="alert" hidden>
@@ -185,5 +188,22 @@
       </div>
     </main>
   </div>
+  <dialog id="dlg-sobre" class="dialogo" aria-labelledby="sobre-titulo">
+    <div class="dialogo-cab">
+      <h2 id="sobre-titulo">word2typ <span id="sobre-versao" class="muted"></span></h2>
+      <button type="button" class="btn btn-small" id="btn-sobre-fechar">Fechar</button>
+    </div>
+    <p class="muted">Converte Word em Typst e PDF. Software livre (licença MIT). Inclui os programas e pacotes abaixo, cada um com a sua licença.</p>
+    <table class="tabela-comp">
+      <thead><tr><th>Componente</th><th>Versão</th><th>Licença</th></tr></thead>
+      <tbody id="sobre-comp"></tbody>
+    </table>
+    <p class="muted pequeno">O pandoc é distribuído sem modificações, como programa separado. O código-fonte da versão incluída está anexado a cada release do word2typ no GitHub e em github.com/jgm/pandoc.</p>
+    <div class="licencas">
+      <label for="sobre-sel">Texto completo da licença</label>
+      <select id="sobre-sel"></select>
+      <pre id="sobre-texto"></pre>
+    </div>
+  </dialog>
 </body>
 </html>

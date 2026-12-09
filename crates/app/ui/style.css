@@ -65,7 +65,9 @@ h1, h2 { margin: 0; }
 .brand-mark { align-self: center; width: 10px; height: 10px; border-radius: 3px; background: var(--accent); transform: rotate(45deg); }
 .brand-name { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
 .brand-sub { font-size: 12px; opacity: .75; }
-.topbar-right { color: rgba(255,255,255,.65); font-size: 12px; }
+.topbar-right { color: rgba(255,255,255,.65); font-size: 12px; display: flex; align-items: center; gap: 14px; }
+.btn-topbar { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 6px; padding: 4px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.btn-topbar:hover { background: rgba(255,255,255,.12); }
 
 .banner { padding: 10px 16px; font-size: 13px; }
 .banner-warn { background: var(--warn-bg); color: var(--warn-text); border-bottom: 1px solid var(--border); flex: none; }
@@ -229,3 +231,18 @@ textarea { resize: vertical; }
 
 /* Warnings */
 .aviso { padding: 10px 12px; margin-bottom: 8px; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--c-atencao); border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
+
+/* Diálogo "Sobre" */
+.dialogo { width: min(820px, 92vw); max-height: 86vh; border: 1px solid var(--border); border-radius: 12px; padding: 20px 24px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); overflow: auto; }
+.dialogo::backdrop { background: rgba(15, 20, 28, .45); }
+.dialogo-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dialogo h2 { margin: 0; font-size: 18px; }
+.dialogo .pequeno { font-size: 12px; }
+.tabela-comp { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+.tabela-comp th, .tabela-comp td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tabela-comp th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.tabela-comp a { color: var(--accent); text-decoration: none; cursor: pointer; }
+.tabela-comp a:hover { text-decoration: underline; }
+.licencas { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.licencas label { font-size: 12px; font-weight: 600; color: var(--muted); }
+.licencas pre { margin: 0; max-height: 34vh; overflow: auto; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); font: 11.5px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; }

@@ -199,10 +199,120 @@ fn abrir(caminho: String) -> Result<(), String> {
     tauri_plugin_opener::open_path(caminho, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// Abre um endereço https:// no navegador (links da tela "Sobre").
+#[tauri::command]
+fn abrir_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("endereço inválido".into());
+    }
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
 /// Mostra o arquivo selecionado no gerenciador de arquivos.
 #[tauri::command]
 fn mostrar_na_pasta(caminho: String) -> Result<(), String> {
     tauri_plugin_opener::reveal_item_in_dir(caminho).map_err(|e| e.to_string())
+}
+
+/// Componente de terceiros mostrado na tela "Sobre".
+#[derive(Serialize)]
+struct Componente {
+    nome: &'static str,
+    versao: String,
+    licenca: &'static str,
+    url: &'static str,
+}
+
+#[derive(Serialize, Clone)]
+struct TextoLicenca {
+    titulo: String,
+    texto: String,
+}
+
+#[derive(Serialize)]
+struct Sobre {
+    versao: &'static str,
+    pandoc: Option<String>,
+    componentes: Vec<Componente>,
+    textos: Vec<TextoLicenca>,
+}
+
+/// Dados da tela "Sobre": versões e licenças de tudo o que vai no instalador.
+/// Os textos das licenças vão compilados dentro do executável.
+#[tauri::command]
+fn sobre() -> Sobre {
+    let pacote = |nome: &str| word2typ_core::compile::versao_embutida(nome).unwrap_or_default();
+    let pandoc = versao_pandoc();
+    let comp = |nome, versao: String, licenca, url| Componente { nome, versao, licenca, url };
+    Sobre {
+        versao: env!("CARGO_PKG_VERSION"),
+        componentes: vec![
+            comp("Typst (compilador)", "0.15.1".into(), "Apache-2.0", "https://github.com/typst/typst"),
+            comp(
+                "pandoc",
+                pandoc.clone().unwrap_or_default().trim_start_matches("pandoc ").to_string(),
+                "GPL-2.0-or-later (programa separado; código-fonte junto de cada release)",
+                "https://github.com/jgm/pandoc",
+            ),
+            comp("abntyp", pacote("abntyp"), "MIT", "https://github.com/3sdras/abntyp"),
+            comp("ferrmat", pacote("ferrmat"), "MIT", "https://github.com/3sdras/ferrmat"),
+            comp("CeTZ", pacote("cetz"), "LGPL-3.0-or-later", "https://github.com/cetz-package/cetz"),
+            comp("Touying", pacote("touying"), "MIT", "https://github.com/touying-typ/touying"),
+            comp("oxifmt", pacote("oxifmt"), "MIT ou Apache-2.0", "https://github.com/PgBiel/typst-oxifmt"),
+            comp("uniwarn", pacote("uniwarn"), "MIT", "https://typst.app/universe/package/uniwarn"),
+            comp(
+                "Linux Biolinum e Linux Libertine",
+                "5.3.0".into(),
+                "GPL-2.0 com exceção de fontes ou OFL-1.1",
+                "https://sourceforge.net/projects/linuxlibertine/",
+            ),
+            comp(
+                "Fontes do Typst (New Computer Modern, Libertinus, DejaVu Sans Mono)",
+                String::new(),
+                "OFL-1.1 / GUST / Bitstream Vera",
+                "https://github.com/typst/typst-assets",
+            ),
+            comp("Tauri", "2".into(), "MIT ou Apache-2.0", "https://tauri.app"),
+        ],
+        textos: [
+            licencas_fixas(),
+            licencas_dos_pacotes(),
+        ]
+        .concat(),
+        pandoc,
+    }
+}
+
+fn licencas_fixas() -> Vec<TextoLicenca> {
+        vec![
+            TextoLicenca { titulo: "word2typ (MIT)".into(), texto: include_str!("../../../LICENSE").into() },
+            TextoLicenca { titulo: "Typst (Apache-2.0)".into(), texto: include_str!("../licencas/typst-LICENSE.txt").into() },
+            TextoLicenca { titulo: "pandoc: direitos autorais".into(), texto: include_str!("../licencas/pandoc-COPYRIGHT.txt").into() },
+            TextoLicenca { titulo: "pandoc: GPL-2.0".into(), texto: include_str!("../licencas/pandoc-COPYING.md").into() },
+            TextoLicenca { titulo: "Linux Libertine/Biolinum".into(), texto: include_str!("../../../assets/fonts/licencas/LICENCE.txt").into() },
+            TextoLicenca { titulo: "Linux Libertine/Biolinum: GPL com exceção de fontes".into(), texto: include_str!("../../../assets/fonts/licencas/GPL.txt").into() },
+            TextoLicenca { titulo: "Linux Libertine/Biolinum: OFL-1.1".into(), texto: include_str!("../../../assets/fonts/licencas/OFL-1.1.txt").into() },
+            TextoLicenca { titulo: "Bibliotecas Rust".into(), texto: include_str!("../licencas/rust-crates.txt").into() },
+        ]
+}
+
+/// Licenças dos pacotes Typst embutidos, lidas dos próprios pacotes
+/// (assim continuam certas quando scripts/vendor-packages.sh troca a versão).
+fn licencas_dos_pacotes() -> Vec<TextoLicenca> {
+    let mut out = Vec::new();
+    let Some(preview) = word2typ_core::compile::PACOTES.get_dir("preview") else { return out };
+    for dir in preview.dirs().flat_map(|p| p.dirs()) {
+        let nome = dir.path().display().to_string().replace("preview/", "").replace('/', " ");
+        for arq in dir.files() {
+            let n = arq.path().file_name().unwrap_or_default().to_string_lossy();
+            if n.starts_with("LICENSE") && n != "LICENSE-APACHE" {
+                if let Some(texto) = arq.contents_utf8() {
+                    out.push(TextoLicenca { titulo: nome.clone(), texto: texto.into() });
+                }
+            }
+        }
+    }
+    out
 }
 
 fn main() {
@@ -220,7 +330,9 @@ fn main() {
             versao_pandoc,
             abrir,
             mostrar_na_pasta,
-            arquivo_inicial
+            arquivo_inicial,
+            sobre,
+            abrir_url
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o word2typ");

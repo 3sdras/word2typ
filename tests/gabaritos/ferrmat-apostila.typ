@@ -71,13 +71,13 @@ Esta nota resume a convenção de notação usada ao longo do texto.
 <matrizes>
 Uma matriz é uma tabela retangular de números organizada em linhas e colunas.
 
-#align(center)[#table(
-  columns: 3,
-  align: (col, row) => (auto,auto,auto,).at(col),
-  inset: 6pt,
-  [1], [2], [3],
-  [4],
-  [5],
-  [6],
-)
-]
+#figure(
+  align(center)[#table(
+    columns: (33.33%, 33.33%, 33.33%),
+    align: (auto,auto,auto,),
+    table.header([1], [2], [3],),
+    table.hline(),
+    [4], [5], [6],
+  )]
+  , kind: table
+  )

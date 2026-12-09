@@ -1,0 +1,10 @@
+Bibliotecas Rust compiladas dentro do word2typ, agrupadas por licença.
+{{#each licenses}}
+
+========================================================================
+{{{name}}} ({{id}})
+Usada por: {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+========================================================================
+
+{{{text}}}
+{{/each}}
