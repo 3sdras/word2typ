@@ -57,6 +57,22 @@ fn e_legenda(b: &Value) -> Option<String> {
     Some(ast::block_text(b).trim().to_string())
 }
 
+/// Parágrafo comum que é uma legenda ("**Tabela 1 -** Habilidades"): só vale
+/// com separador depois do número, para não pegar "Figura 3 mostra que...".
+/// Quem chama só aceita se houver tabela ou imagem vizinha.
+fn legenda_sem_estilo(b: &Value) -> Option<String> {
+    if !matches!(ast::tag(b), "Para" | "Plain") {
+        return None;
+    }
+    let t = ast::block_text(b).trim().to_string();
+    let ws: Vec<&str> = t.split_whitespace().collect();
+    if ws.len() < 3 || ws.len() > 40 || !rotulo_em(&ws, 0) {
+        return None;
+    }
+    let sep = ws[1].ends_with(['-', '–', '—', ':', '.']) || matches!(ws[2], "-" | "–" | "—" | ":");
+    sep.then_some(t)
+}
+
 const ROTULOS: [&str; 10] =
     ["figura", "tabela", "quadro", "gráfico", "grafico", "ilustração", "imagem", "fig.", "fotografia", "mapa"];
 
@@ -237,7 +253,7 @@ pub fn legendas(blocks: Vec<Value>) -> Vec<Value> {
     let mut i = 0;
     while i < blocks.len() {
         let b = &blocks[i];
-        if let Some(leg) = e_legenda(b) {
+        if let Some(leg) = e_legenda(b).or_else(|| legenda_sem_estilo(b)) {
             let texto = sem_rotulo(&leg);
             // Legenda antes (padrão ABNT) ou depois da ilustração.
             let alvo = if blocks.get(i + 1).map_or(false, |x| so_imagem(x) || ast::tag(x) == "Table") {

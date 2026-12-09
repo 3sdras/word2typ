@@ -18,7 +18,7 @@ João Pedro da Silva",
 #folha-rosto()
 #folha-aprovacao(
   data: "10 de dezembro de 2026",
-  banca: ((nome: "Maria Souza", titulacao: "Prof(a). Dra.", funcao: "Orientadora e Presidente da Banca"), (nome: "", titulacao: "Prof. Ms.", funcao: "Professor Supervisor"), (nome: "", titulacao: "Prof. Dr.", funcao: "Professor Convidado"),),
+  banca: ((nome: "Maria Souza", titulacao: "Profa. Dra.", funcao: "Orientadora e Presidente da Banca"), (nome: "", titulacao: "Prof. Ms.", funcao: "Professor Supervisor"), (nome: "", titulacao: "Prof. Dr.", funcao: "Professor Convidado"),),
 )
 #dedicatoria[
 Aos nossos pais, pelo apoio de sempre.

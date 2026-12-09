@@ -360,8 +360,7 @@ fn marco(b: &Value) -> Option<Especial> {
         return None;
     }
     // Linha de sumário feito à mão ("APÊNDICE A – Questionário ..... 22").
-    let ultima = t.split_whitespace().last().unwrap_or("");
-    if t.contains("..") || t.contains('…') || ultima.chars().all(|c| c.is_ascii_digit()) {
+    if t.contains("..") || t.contains('…') {
         return None;
     }
     match classificar(t) {
@@ -387,6 +386,13 @@ fn promover_marcos(blocks: Vec<Value>) -> Vec<Value> {
     });
     let mut out = Vec::with_capacity(blocks.len());
     for (i, b) in blocks.into_iter().enumerate() {
+        // Antes do texto, linha terminada em número é sumário feito à mão
+        // ("APÊNDICE A – Questionário 22"); depois, é título ("Plano de aula 1").
+        let ultima = ast::block_text(&b).split_whitespace().last().map(String::from).unwrap_or_default();
+        if i < primeiro_h1 && !ultima.is_empty() && ultima.chars().all(|c| c.is_ascii_digit()) {
+            out.push(b);
+            continue;
+        }
         match marco(&b) {
             Some(Especial::Apendice(..) | Especial::Anexo(..) | Especial::Divisoria) => {
                 referencias_ok = false;
@@ -560,10 +566,28 @@ fn separar_titulacao(texto: &str) -> (Option<String>, String) {
         }
         tit.push(w.to_string());
     }
+    // "Prof(a). Dra." → "Profa. Dra."; "Dra" → "Dra." (abreviaturas com ponto).
+    let feminino = tit.iter().any(|w| matches!(w.to_lowercase().trim_end_matches('.'), "dra" | "ma" | "mestra" | "doutora" | "profa" | "professora"));
+    for w in tit.iter_mut() {
+        let base = w.trim_end_matches('.').to_lowercase();
+        if base == "prof(a)" {
+            *w = if feminino { "Profa.".into() } else { "Prof.".into() };
+        } else if matches!(base.as_str(), "prof" | "profa" | "dr" | "dra" | "me" | "ma" | "ms" | "msc" | "esp") && !w.ends_with('.') {
+            w.push('.');
+        }
+    }
     let nome = ws[n..].join(" ");
     // "Prof. Ms. ………" no Word = espaço para o nome: fica em branco.
     let nome = if nome.chars().all(|c| matches!(c, '.' | '…' | '_' | ' ' | '-')) { String::new() } else { nome };
     (Some(tit.join(" ")), nome)
+}
+
+/// "Profa. Dra Maria" → "Profa. Dra. Maria".
+fn com_titulacao_arrumada(texto: &str) -> String {
+    match separar_titulacao(texto) {
+        (Some(t), n) if !n.is_empty() => format!("{t} {n}"),
+        _ => texto.trim().to_string(),
+    }
 }
 
 /// Linha de função na banca: "Orientadora e Presidente da Banca",
@@ -691,7 +715,7 @@ fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
                 if let Some((antes, nome)) = t.split_once(':') {
                     let nome = nome.trim();
                     if !nome.is_empty() && nome.split_whitespace().count() <= 12 {
-                        *alvo = Some(nome.to_string());
+                        *alvo = Some(com_titulacao_arrumada(nome));
                         // "Orientadora:" → rótulo no feminino; "Orientador(a):" fica neutro.
                         let a = antes.trim().to_lowercase();
                         if a.ends_with("ora") {
