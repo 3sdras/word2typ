@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>word2typ</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">word2typ</span>
+      <span class="brand-sub">Word → Typst e PDF</span>
+    </div>
+    <div class="topbar-right muted" id="pandoc-versao"></div>
+  </header>
+
+  <div id="banner-pandoc" class="banner banner-warn" role="alert" hidden>
+    pandoc não encontrado. Instale o pandoc (https://pandoc.org/installing.html) ou coloque-o ao lado do executável.
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="Opções de conversão">
+      <div class="sidebar-scroll">
+        <section class="panel-section">
+          <h2>Arquivo</h2>
+          <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Escolher arquivo .docx">
+            <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z M14 3v5h5 M12 17v-6 M9.5 13.5 12 11l2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <div id="dz-texto">Arraste um .docx aqui ou clique para escolher</div>
+            <div id="dz-arquivo" class="dz-arquivo" hidden>
+              <strong id="dz-nome"></strong>
+              <span id="dz-pasta" class="muted small"></span>
+            </div>
+          </div>
+          <div class="saida">
+            <label class="field-label">Pasta de saída</label>
+            <div class="saida-row">
+              <span id="saida-texto" class="saida-texto muted" title="">(ao lado do arquivo)</span>
+              <button type="button" id="btn-saida" class="btn btn-small">Alterar…</button>
+              <button type="button" id="btn-saida-reset" class="link small" hidden>padrão</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <h2>Formato de saída</h2>
+          <div class="cards" role="radiogroup" aria-label="Formato de saída">
+            <button type="button" class="opt-card" role="radio" data-modo="ferrmat" aria-checked="true">
+              <strong>ferrmat</strong>
+              <span class="small muted">Tema periódico ardósia com caixas de nota, dica, atenção e destaque</span>
+            </button>
+            <button type="button" class="opt-card" role="radio" data-modo="abnt" aria-checked="false">
+              <strong>ABNT</strong>
+              <span class="small muted">Trabalhos acadêmicos com o abntyp</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel-section" id="sec-ferrmat">
+          <h2>Caixas</h2>
+          <div class="segmented" role="radiogroup" aria-label="Nível de caixas">
+            <button type="button" role="radio" data-nivel="conservador" aria-checked="false">Conservador</button>
+            <button type="button" role="radio" data-nivel="equilibrado" aria-checked="true">Equilibrado</button>
+            <button type="button" role="radio" data-nivel="generoso" aria-checked="false">Generoso</button>
+          </div>
+          <p id="nivel-explica" class="small muted"></p>
+        </section>
+
+        <section class="panel-section" id="sec-abnt" hidden>
+          <h2>Documento ABNT</h2>
+          <div class="field">
+            <label class="field-label" for="f-tipo">Tipo de documento</label>
+            <select id="f-tipo">
+              <option value="tcc">TCC</option>
+              <option value="dissertacao">Dissertação</option>
+              <option value="tese">Tese</option>
+              <option value="projeto">Projeto de pesquisa</option>
+              <option value="relatorio">Relatório técnico</option>
+              <option value="artigo">Artigo</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="f-fonte">Fonte</label>
+            <select id="f-fonte"></select>
+            <span class="small muted">ABNT recomenda Times New Roman ou Arial</span>
+          </div>
+          <details class="meta" id="meta-details">
+            <summary>Capa e folha de rosto</summary>
+            <div class="meta-grid">
+              <div class="field" data-meta="titulo"><label class="field-label" for="m-titulo">Título</label><input id="m-titulo" type="text"></div>
+              <div class="field" data-meta="subtitulo"><label class="field-label" for="m-subtitulo">Subtítulo</label><input id="m-subtitulo" type="text"></div>
+              <div class="field" data-meta="autor"><label class="field-label" for="m-autor">Autor(a)</label><input id="m-autor" type="text"></div>
+              <div class="field" data-meta="instituicao"><label class="field-label" for="m-instituicao">Instituição</label><input id="m-instituicao" type="text"></div>
+              <div class="field" data-meta="faculdade"><label class="field-label" for="m-faculdade">Faculdade/Instituto</label><input id="m-faculdade" type="text"></div>
+              <div class="field" data-meta="programa"><label class="field-label" for="m-programa">Programa/Curso</label><input id="m-programa" type="text"></div>
+              <div class="field-row">
+                <div class="field" data-meta="local"><label class="field-label" for="m-local">Local</label><input id="m-local" type="text"></div>
+                <div class="field field-ano" data-meta="ano"><label class="field-label" for="m-ano">Ano</label><input id="m-ano" type="number" min="1900" max="2999" step="1"></div>
+              </div>
+              <div class="field" data-meta="orientador"><label class="field-label" for="m-orientador">Orientador(a)</label><input id="m-orientador" type="text"></div>
+              <div class="field" data-meta="coorientador"><label class="field-label" for="m-coorientador">Coorientador(a)</label><input id="m-coorientador" type="text"></div>
+              <div class="field" data-meta="natureza"><label class="field-label" for="m-natureza">Natureza (texto da folha de rosto)</label><textarea id="m-natureza" rows="3"></textarea></div>
+              <div class="field" data-meta="objetivo"><label class="field-label" for="m-objetivo">Objetivo</label><textarea id="m-objetivo" rows="2"></textarea></div>
+            </div>
+          </details>
+        </section>
+      </div>
+      <div class="sidebar-foot">
+        <button type="button" id="btn-converter" class="btn btn-primary btn-big" disabled>
+          <span class="spinner" aria-hidden="true" hidden></span>
+          <span id="btn-converter-texto">Converter</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="erro" class="banner banner-erro" role="alert" hidden>
+        <pre id="erro-texto"></pre>
+        <button type="button" id="erro-fechar" class="icon-btn" aria-label="Fechar erro">&times;</button>
+      </div>
+
+      <div id="vazio" class="empty-main">
+        <h1>Do Word ao Typst em três passos</h1>
+        <ol class="steps">
+          <li><span class="step-n">1</span><div><strong>Escolha o arquivo</strong><br><span class="muted">Arraste um .docx para a barra lateral ou clique para localizá-lo.</span></div></li>
+          <li><span class="step-n">2</span><div><strong>Defina o formato</strong><br><span class="muted">ferrmat para artigos e materiais com caixas; ABNT para trabalhos acadêmicos.</span></div></li>
+          <li><span class="step-n">3</span><div><strong>Converta e ajuste</strong><br><span class="muted">Confira a prévia, revise as caixas sugeridas e edite o código Typst se quiser.</span></div></li>
+        </ol>
+      </div>
+
+      <div id="resultado" hidden>
+        <div class="result-head">
+          <div id="res-status" class="res-status"></div>
+          <div class="res-actions">
+            <button type="button" class="btn btn-small" id="btn-abrir-pdf" disabled>Abrir PDF</button>
+            <button type="button" class="btn btn-small" id="btn-abrir-typ" disabled>Abrir .typ</button>
+            <button type="button" class="btn btn-small" id="btn-mostrar" disabled>Mostrar na pasta</button>
+          </div>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" id="tab-previa" data-tab="previa" aria-selected="true" aria-controls="painel-previa">Prévia</button>
+          <button type="button" role="tab" id="tab-caixas" data-tab="caixas" aria-selected="false" aria-controls="painel-caixas">Caixas</button>
+          <button type="button" role="tab" id="tab-codigo" data-tab="codigo" aria-selected="false" aria-controls="painel-codigo">Código</button>
+          <button type="button" role="tab" id="tab-avisos" data-tab="avisos" aria-selected="false" aria-controls="painel-avisos">Avisos</button>
+        </div>
+
+        <section id="painel-previa" class="tabpanel" role="tabpanel" aria-labelledby="tab-previa">
+          <div class="zoombar">
+            <button type="button" class="btn btn-small" id="zoom-menos" aria-label="Diminuir zoom">−</button>
+            <span id="zoom-pct" class="zoom-pct">100%</span>
+            <button type="button" class="btn btn-small" id="zoom-mais" aria-label="Aumentar zoom">+</button>
+            <button type="button" class="btn btn-small" id="zoom-ajustar">Ajustar largura</button>
+          </div>
+          <div id="paginas" class="paginas"></div>
+        </section>
+
+        <section id="painel-caixas" class="tabpanel" role="tabpanel" aria-labelledby="tab-caixas" hidden>
+          <div class="toolbar" id="caixas-barra">
+            <button type="button" class="btn btn-small" id="caixas-aceitar">Aceitar todas</button>
+            <button type="button" class="btn btn-small" id="caixas-recusar">Recusar todas</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-primary btn-small" id="caixas-aplicar">Aplicar escolhas</button>
+          </div>
+          <div id="caixas-lista" class="scroll-pad"></div>
+        </section>
+
+        <section id="painel-codigo" class="tabpanel" role="tabpanel" aria-labelledby="tab-codigo" hidden>
+          <div class="toolbar">
+            <span id="codigo-info" class="small muted"></span>
+            <span id="codigo-mod" class="chip chip-mod" hidden>modificado</span>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-small" id="codigo-descartar" disabled>Descartar alterações</button>
+            <button type="button" class="btn btn-primary btn-small" id="codigo-salvar" disabled>Salvar e recompilar</button>
+          </div>
+          <div id="codigo-aviso" class="inline-warn" hidden>Suas edições não salvas foram substituídas pela nova conversão.</div>
+          <textarea id="codigo" class="codigo" spellcheck="false" wrap="off" aria-label="Código Typst"></textarea>
+        </section>
+
+        <section id="painel-avisos" class="tabpanel" role="tabpanel" aria-labelledby="tab-avisos" hidden>
+          <div id="avisos-lista" class="scroll-pad"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

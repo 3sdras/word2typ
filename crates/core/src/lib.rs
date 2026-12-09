@@ -21,7 +21,8 @@ pub use ferrmat::{NivelCaixas, Sugestao};
 /// Saída escolhida pelo usuário.
 #[derive(Debug, Clone)]
 pub enum Modo {
-    Ferrmat { nivel: NivelCaixas },
+    /// `escolhas`: id da sugestão → aceitar/recusar (tela de revisão).
+    Ferrmat { nivel: NivelCaixas, escolhas: std::collections::HashMap<usize, bool> },
     Abnt { tipo: TipoAbnt, meta: Metadados, fonte: String },
 }
 
@@ -40,6 +41,11 @@ pub struct Resultado {
     pub pdf: Option<PathBuf>,
     pub sugestoes: Vec<Sugestao>,
     pub avisos: Vec<String>,
+    /// Número de páginas do PDF (0 se o PDF não foi gerado).
+    pub paginas: usize,
+    /// Documento compilado, para a pré-visualização (não vai para o JSON).
+    #[serde(skip)]
+    pub documento: Option<typst_layout::PagedDocument>,
 }
 
 fn meta_texto(meta: &Value, chave: &str) -> Option<String> {
@@ -90,7 +96,7 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
 
     let mut sugestoes = Vec::new();
     let (preambulo, novos_blocos) = match &op.modo {
-        Modo::Ferrmat { nivel } => {
+        Modo::Ferrmat { nivel, escolhas } => {
             let versao = compile::versao_embutida("ferrmat").context("ferrmat não está embutido")?;
             let mut blocos = blocos;
             // Se o Word já traz o autor logo abaixo do título, não repete no preâmbulo.
@@ -101,7 +107,7 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
             if autor_no_texto {
                 blocos.remove(0);
             }
-            let (b, s) = ferrmat::transformar(blocos, *nivel);
+            let (b, s) = ferrmat::transformar(blocos, *nivel, escolhas);
             sugestoes = s;
             (ferrmat::preambulo(&versao, titulo_docx.as_deref(), autor_docx.as_deref()), b)
         }
@@ -123,22 +129,28 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     let typ = pasta.join("documento.typ");
     std::fs::write(&typ, format!("{preambulo}{corpo}"))?;
 
+    let mut documento = None;
     let pdf = if op.gerar_pdf {
         let c = compile::compilar(&pasta, &typ)?;
         avisos.extend(c.avisos);
         let caminho = pasta.join("documento.pdf");
         std::fs::write(&caminho, c.pdf)?;
+        documento = Some(c.documento);
         Some(caminho)
     } else {
         None
     };
+    let paginas = documento.as_ref().map_or(0, |d| d.pages().len());
 
-    Ok(Resultado { typ, pdf, sugestoes, avisos })
+    Ok(Resultado { typ, pdf, sugestoes, avisos, paginas, documento })
 }
 
-/// Recompila um .typ já gerado (depois de o usuário editá-lo).
+/// Recompila um .typ já gerado (depois de o usuário editá-lo) e regrava o PDF
+/// ao lado dele.
 pub fn recompilar(typ: &Path) -> Result<compile::Compilado> {
     let typ = typ.canonicalize()?;
     let raiz = typ.parent().context("arquivo sem pasta")?;
-    compile::compilar(raiz, &typ)
+    let c = compile::compilar(raiz, &typ)?;
+    std::fs::write(typ.with_extension("pdf"), &c.pdf)?;
+    Ok(c)
 }

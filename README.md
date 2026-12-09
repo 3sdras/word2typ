@@ -7,7 +7,15 @@ Converte arquivos do Word (`.docx`) em **Typst** e **PDF**, com duas saídas:
 
 O compilador Typst e os pacotes ([abntyp](https://github.com/3sdras/abntyp), [ferrmat](https://github.com/3sdras/ferrmat) e as dependências deles) vão **dentro** do programa: nada é baixado na hora de converter.
 
-> Estado atual: **fase 1**, uma CLI de prova de conceito. A interface gráfica (Tauri) vem na fase 3.
+> Estado atual: **fase 3**, com interface gráfica (Tauri) e CLI. Os instaladores para Linux, macOS e Windows vêm na fase 4; por enquanto é preciso compilar (veja abaixo).
+
+## Interface gráfica
+
+1. Arraste um `.docx` para a janela (ou clique para escolher).
+2. Escolha **ferrmat** (e o nível de caixas) ou **ABNT** (tipo de documento, fonte instalada e dados da capa).
+3. Clique em **Converter**. O `.typ` e o PDF vão para a pasta `<nome>-typst`, ao lado do arquivo (dá para trocar).
+
+Depois da conversão, as abas mostram a **prévia** das páginas, as **caixas** sugeridas (desmarque as que não quiser e clique em *Aplicar escolhas*), o **código** Typst (editável; *Salvar e recompilar* ou Ctrl+S) e os **avisos**.
 
 ## Uso (CLI)
 
@@ -63,9 +71,11 @@ Para quem nunca usou Rust:
 3. Na pasta do projeto:
 
 ```sh
-cargo build --release
+cargo build --release -p word2typ
 ./target/release/word2typ tests/corpus/apostila.docx
 ```
+
+Interface gráfica: `cargo run --release -p word2typ-app`. No Linux, antes, instale as bibliotecas do Tauri (Ubuntu/Debian: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev`); no macOS e no Windows não há passo extra ([guia do Tauri](https://v2.tauri.app/start/prerequisites/)). `cargo run -p word2typ-app -- arquivo.docx` já abre e converte o arquivo.
 
 Testes: `cargo test`. Os testes de `crates/core/tests/corpus.rs` convertem cada `.docx` de `tests/corpus/`, compilam o PDF e comparam o `.typ` com `tests/gabaritos/`. Depois de uma mudança intencional, atualize os gabaritos com `WORD2TYP_ATUALIZAR=1 cargo test --test corpus` e revise o diff. Os gabaritos dependem da versão do pandoc (ver `tests/gabaritos/PANDOC_VERSION`).
 
@@ -76,6 +86,7 @@ Para atualizar os pacotes embutidos para a versão mais recente do GitHub: `scri
 ```
 crates/core/   núcleo: leitura do .docx, regras dos modos, compilação Typst
 crates/cli/    a linha de comando
+crates/app/    a interface gráfica (Tauri): src/main.rs = comandos, ui/ = telas (HTML/CSS/JS)
 assets/packages/  pacotes Typst embutidos (abntyp, ferrmat e dependências)
 assets/fonts/     fontes embutidas (Linux Biolinum/Libertine, para o ferrmat)
 tests/corpus/     .docx de teste e o script que os gera

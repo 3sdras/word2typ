@@ -74,17 +74,17 @@ fn abnt(tipo: TipoAbnt) -> Modo {
 
 #[test]
 fn ferrmat_apostila() {
-    caso("ferrmat-apostila", "apostila.docx", Modo::Ferrmat { nivel: NivelCaixas::Equilibrado });
+    caso("ferrmat-apostila", "apostila.docx", Modo::Ferrmat { nivel: NivelCaixas::Equilibrado, escolhas: Default::default() });
 }
 
 #[test]
 fn ferrmat_caixas_word() {
-    caso("ferrmat-caixas-word", "caixas-word.docx", Modo::Ferrmat { nivel: NivelCaixas::Equilibrado });
+    caso("ferrmat-caixas-word", "caixas-word.docx", Modo::Ferrmat { nivel: NivelCaixas::Equilibrado, escolhas: Default::default() });
 }
 
 #[test]
 fn ferrmat_sem_estilos() {
-    caso("ferrmat-sem-estilos", "sem-estilos.docx", Modo::Ferrmat { nivel: NivelCaixas::Equilibrado });
+    caso("ferrmat-sem-estilos", "sem-estilos.docx", Modo::Ferrmat { nivel: NivelCaixas::Equilibrado, escolhas: Default::default() });
 }
 
 #[test]

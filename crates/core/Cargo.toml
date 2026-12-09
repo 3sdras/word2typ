@@ -8,6 +8,7 @@ license.workspace = true
 typst.workspace = true
 typst-pdf.workspace = true
 typst-layout.workspace = true
+typst-render.workspace = true
 typst-kit.workspace = true
 serde.workspace = true
 serde_json.workspace = true

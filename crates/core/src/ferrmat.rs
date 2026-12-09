@@ -1,5 +1,7 @@
 //! Modo ferrmat: tema-periodico-ardosia + caixas sugeridas por heurística.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -25,6 +27,10 @@ pub enum Confianca {
 /// Uma caixa ou ambiente inserido no documento (mostrado na revisão).
 #[derive(Debug, Clone, Serialize)]
 pub struct Sugestao {
+    /// Posição da candidata no documento (estável entre conversões).
+    pub id: usize,
+    /// Se a caixa entrou no documento.
+    pub aceita: bool,
     /// Função Typst usada: `nota`, `dica`, `atencao`, `destaque`, `teorema`...
     pub funcao: String,
     pub titulo: Option<String>,
@@ -198,10 +204,47 @@ fn desembrulhar(blocks: Vec<Value>) -> Vec<Value> {
     out
 }
 
+/// Registro das caixas candidatas e das escolhas do usuário.
+struct Contexto<'a> {
+    escolhas: &'a HashMap<usize, bool>,
+    prox: usize,
+    sugestoes: Vec<Sugestao>,
+}
+
+impl Contexto<'_> {
+    /// Registra a candidata e diz se ela entra. A escolha do usuário (feita na
+    /// tela de revisão) vale mais que o padrão da heurística. Os ids seguem a
+    /// ordem do documento, então são estáveis entre conversões do mesmo arquivo.
+    fn decidir(&mut self, mut s: Sugestao, padrao: bool) -> bool {
+        s.id = self.prox;
+        self.prox += 1;
+        s.aceita = *self.escolhas.get(&s.id).unwrap_or(&padrao);
+        let aceita = s.aceita;
+        self.sugestoes.push(s);
+        aceita
+    }
+}
+
+fn sugestao(funcao: &str, titulo: Option<String>, trecho: String, confianca: Confianca, motivo: String) -> Sugestao {
+    Sugestao { id: 0, aceita: true, funcao: funcao.into(), titulo, trecho, confianca, motivo }
+}
+
 /// Aplica as regras de caixas aos blocos do documento.
-pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<Sugestao>) {
+///
+/// `escolhas` mapeia o id de uma sugestão para aceitar (`true`) ou recusar
+/// (`false`); ids ausentes seguem a heurística.
+pub fn transformar(
+    blocks: Vec<Value>,
+    nivel: NivelCaixas,
+    escolhas: &HashMap<usize, bool>,
+) -> (Vec<Value>, Vec<Sugestao>) {
+    let mut ctx = Contexto { escolhas, prox: 0, sugestoes: Vec::new() };
+    let out = aplicar(blocks, nivel, &mut ctx);
+    (out, ctx.sugestoes)
+}
+
+fn aplicar(blocks: Vec<Value>, nivel: NivelCaixas, ctx: &mut Contexto) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
-    let mut sugestoes = Vec::new();
     // Fim (em `out`) da última caixa de confiança média: só elas são espaçadas,
     // para não encher o texto de caixas fracas seguidas.
     let mut ultima_caixa: Option<usize> = None;
@@ -220,29 +263,25 @@ pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<S
     while i < blocks.len() {
         let b = &blocks[i];
 
-        // 1. Estilo nomeado do Word.
+        // 1. Estilo nomeado do Word (inclui sombreamento, borda e caixa de texto).
         if let Some(estilo) = ast::custom_style(b) {
             if let Some(funcao) = caixa_por_estilo(&estilo) {
-                let mut inner = desembrulhar(ast::div_blocks(b));
+                let original = desembrulhar(ast::div_blocks(b));
+                let mut inner = original.clone();
                 let titulo = titulo_curto(&mut inner);
-                sugestoes.push(Sugestao {
-                    funcao: funcao.into(),
-                    titulo: titulo.clone(),
-                    trecho: trecho(&inner),
-                    confianca: Confianca::Alta,
-                    motivo: format!("estilo do Word \"{estilo}\""),
-                });
-                out.push(abre(funcao, titulo.as_deref()));
-                out.extend(inner);
-                out.push(fecha());
-                // caixa forte: não conta para o espaçamento
+                let s = sugestao(funcao, titulo.clone(), trecho(&inner), Confianca::Alta, format!("estilo do Word \"{estilo}\""));
+                if ctx.decidir(s, true) {
+                    out.push(abre(funcao, titulo.as_deref()));
+                    out.extend(inner);
+                    out.push(fecha());
+                } else {
+                    out.extend(original);
+                }
                 i += 1;
                 continue;
             }
             // Estilo sem caixa: processa o conteúdo como blocos normais.
-            let (inner, sug) = transformar(ast::div_blocks(b), nivel);
-            out.extend(inner);
-            sugestoes.extend(sug);
+            out.extend(aplicar(ast::div_blocks(b), nivel, ctx));
             i += 1;
             continue;
         }
@@ -261,17 +300,14 @@ pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<S
                 }
             }
             let inner = desembrulhar(inner);
-            sugestoes.push(Sugestao {
-                funcao: "nota".into(),
-                titulo: titulo.clone(),
-                trecho: trecho(&inner),
-                confianca: Confianca::Alta,
-                motivo: "tabela de uma única célula".into(),
-            });
-            out.push(abre("nota", titulo.as_deref()));
-            out.extend(inner);
-            out.push(fecha());
-            // caixa forte: não conta para o espaçamento
+            let s = sugestao("nota", titulo.clone(), trecho(&inner), Confianca::Alta, "tabela de uma única célula".into());
+            if ctx.decidir(s, true) {
+                out.push(abre("nota", titulo.as_deref()));
+                out.extend(inner);
+                out.push(fecha());
+            } else {
+                out.push(b.clone());
+            }
             i += 1;
             continue;
         }
@@ -284,21 +320,18 @@ pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<S
                 while j < blocks.len() && ast::header_level(&blocks[j]).map_or(true, |l| l > nivel_titulo) {
                     j += 1;
                 }
-                if j > i + 1 && aceita(Confianca::Media, ultima_caixa, out.len()) {
+                if j > i + 1 {
                     let inner = desembrulhar(blocks[i + 1..j].to_vec());
-                    sugestoes.push(Sugestao {
-                        funcao: "destaque".into(),
-                        titulo: Some(texto.clone()),
-                        trecho: trecho(&inner),
-                        confianca: Confianca::Media,
-                        motivo: "seção de resumo".into(),
-                    });
-                    out.push(abre("destaque", Some(texto.trim())));
-                    out.extend(inner);
-                    out.push(fecha());
-                    ultima_caixa = Some(out.len());
-                    i = j;
-                    continue;
+                    let padrao = aceita(Confianca::Media, ultima_caixa, out.len());
+                    let s = sugestao("destaque", Some(texto.clone()), trecho(&inner), Confianca::Media, "seção de resumo".into());
+                    if ctx.decidir(s, padrao) {
+                        out.push(abre("destaque", Some(texto.trim())));
+                        out.extend(inner);
+                        out.push(fecha());
+                        ultima_caixa = Some(out.len());
+                        i = j;
+                        continue;
+                    }
                 }
             }
         }
@@ -345,19 +378,14 @@ pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<S
                             }
                         }
                     }
-                    sugestoes.push(Sugestao {
-                        funcao: "demonstracao".into(),
-                        titulo: None,
-                        trecho: trecho(&inner),
-                        confianca: Confianca::Alta,
-                        motivo: format!("parágrafo começa com \"{primeira}\""),
-                    });
-                    out.push(raw_typst("#demonstracao["));
-                    out.extend(inner);
-                    out.push(fecha());
-                    // caixa forte: não conta para o espaçamento
-                    i = j;
-                    continue;
+                    let s = sugestao("demonstracao", None, trecho(&inner), Confianca::Alta, format!("parágrafo começa com \"{primeira}\""));
+                    if ctx.decidir(s, true) {
+                        out.push(raw_typst("#demonstracao["));
+                        out.extend(inner);
+                        out.push(fecha());
+                        i = j;
+                        continue;
+                    }
                 }
 
                 // 4b. Teorema, Definição, Exemplo...
@@ -365,19 +393,15 @@ pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<S
                     if let Some((n, titulo, anunciado)) = cabecalho_ambiente(&ws) {
                         if anunciado {
                             let resto = ast::strip_leading_words(ast::para_inlines(b).unwrap(), n);
-                            sugestoes.push(Sugestao {
-                                funcao: (*funcao).into(),
-                                titulo: titulo.clone(),
-                                trecho: trecho(std::slice::from_ref(b)),
-                                confianca: Confianca::Alta,
-                                motivo: format!("parágrafo começa com \"{}\"", ws[..n].join(" ")),
-                            });
-                            out.push(abre(funcao, titulo.as_deref()));
-                            out.push(ast::para(resto));
-                            out.push(fecha());
-                            // caixa forte: não conta para o espaçamento
-                            i += 1;
-                            continue;
+                            let motivo = format!("parágrafo começa com \"{}\"", ws[..n].join(" "));
+                            let s = sugestao(funcao, titulo.clone(), trecho(std::slice::from_ref(b)), Confianca::Alta, motivo);
+                            if ctx.decidir(s, true) {
+                                out.push(abre(funcao, titulo.as_deref()));
+                                out.push(ast::para(resto));
+                                out.push(fecha());
+                                i += 1;
+                                continue;
+                            }
                         }
                     }
                 }
@@ -386,16 +410,11 @@ pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<S
                 let tem_dois_pontos = primeira.ends_with(':') || k == "lembre-se";
                 if tem_dois_pontos {
                     if let Some((_, funcao, titulo)) = PREFIXOS_CAIXA.iter().find(|(p, _, _)| *p == k) {
-                        if aceita(Confianca::Media, ultima_caixa, out.len()) {
-                            let n = if k == "lembre-se" { 0 } else { 1 };
-                            let resto = ast::strip_leading_words(ast::para_inlines(b).unwrap(), n);
-                            sugestoes.push(Sugestao {
-                                funcao: (*funcao).into(),
-                                titulo: Some((*titulo).into()),
-                                trecho: trecho(std::slice::from_ref(b)),
-                                confianca: Confianca::Media,
-                                motivo: format!("parágrafo começa com \"{primeira}\""),
-                            });
+                        let padrao = aceita(Confianca::Media, ultima_caixa, out.len());
+                        let n = if k == "lembre-se" { 0 } else { 1 };
+                        let resto = ast::strip_leading_words(ast::para_inlines(b).unwrap(), n);
+                        let s = sugestao(funcao, Some((*titulo).into()), trecho(std::slice::from_ref(b)), Confianca::Media, format!("parágrafo começa com \"{primeira}\""));
+                        if ctx.decidir(s, padrao) {
                             out.push(abre(funcao, Some(titulo)));
                             out.push(ast::para(resto));
                             out.push(fecha());
@@ -411,7 +430,7 @@ pub fn transformar(blocks: Vec<Value>, nivel: NivelCaixas) -> (Vec<Value>, Vec<S
         out.push(b.clone());
         i += 1;
     }
-    (out, sugestoes)
+    out
 }
 
 /// Preâmbulo do documento no modo ferrmat.

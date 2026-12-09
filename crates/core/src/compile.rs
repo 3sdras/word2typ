@@ -143,6 +143,19 @@ fn formatar(mundo: &Mundo, d: &SourceDiagnostic) -> String {
 pub struct Compilado {
     pub pdf: Vec<u8>,
     pub avisos: Vec<String>,
+    /// Documento paginado, para a pré-visualização.
+    pub documento: PagedDocument,
+}
+
+/// Imagem PNG de uma página (contada a partir de 0), para a pré-visualização.
+/// `escala` é pixels por ponto tipográfico (2.0 ≈ 144 dpi).
+pub fn png_da_pagina(doc: &PagedDocument, pagina: usize, escala: f32) -> Option<Vec<u8>> {
+    let page = doc.pages().get(pagina)?;
+    let opcoes = typst_render::RenderOptions {
+        pixel_per_pt: typst::utils::Scalar::new(escala as f64),
+        render_bleed: false,
+    };
+    typst_render::render(page, &opcoes).encode_png().ok()
 }
 
 /// Compila `arquivo` (dentro de `raiz`) para PDF.
@@ -165,5 +178,5 @@ pub fn compilar(raiz: &Path, arquivo: &Path) -> Result<Compilado> {
         let msgs: Vec<String> = erros.iter().map(|e| formatar(&mundo, e)).collect();
         anyhow!("erro ao gerar PDF:\n{}", msgs.join("\n"))
     })?;
-    Ok(Compilado { pdf, avisos })
+    Ok(Compilado { pdf, avisos, documento: doc })
 }

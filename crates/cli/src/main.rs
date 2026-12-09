@@ -101,7 +101,7 @@ fn executar() -> anyhow::Result<()> {
         entrada.with_file_name(format!("{nome}-typst"))
     });
     let modo = match modo.as_str() {
-        "ferrmat" => Modo::Ferrmat { nivel },
+        "ferrmat" => Modo::Ferrmat { nivel, escolhas: Default::default() },
         "abnt" => Modo::Abnt { tipo, meta, fonte },
         m => anyhow::bail!("modo desconhecido: {m}"),
     };
@@ -114,7 +114,8 @@ fn executar() -> anyhow::Result<()> {
     if !r.sugestoes.is_empty() {
         println!("\nCaixas inseridas ({}):", r.sugestoes.len());
         for s in &r.sugestoes {
-            println!("  - {} ({:?}, {}): {}", s.funcao, s.confianca, s.motivo, s.trecho);
+            let marca = if s.aceita { "" } else { " [não inserida]" };
+            println!("  - {}{marca} ({:?}, {}): {}", s.funcao, s.confianca, s.motivo, s.trecho);
         }
     }
     if !r.avisos.is_empty() {
