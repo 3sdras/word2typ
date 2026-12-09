@@ -48,6 +48,11 @@ pub struct Metadados {
     pub coorientador: Option<String>,
     pub natureza: Option<String>,
     pub objetivo: Option<String>,
+    /// "Orientador" ou "Orientadora" (palavra antes do nome na folha de rosto).
+    #[serde(default)]
+    pub rotulo_orientador: Option<String>,
+    #[serde(default)]
+    pub rotulo_coorientador: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -498,6 +503,152 @@ struct DadosDaCapa {
     natureza: Option<String>,
     orientador: Option<String>,
     coorientador: Option<String>,
+    rotulo_orientador: Option<String>,
+    rotulo_coorientador: Option<String>,
+    aprovacao: Option<Aprovacao>,
+}
+
+/// Folha de aprovação encontrada no Word.
+#[derive(Default, Debug)]
+struct Aprovacao {
+    data: Option<String>,
+    banca: Vec<Membro>,
+}
+
+#[derive(Debug)]
+struct Membro {
+    titulacao: Option<String>,
+    nome: String,
+    funcao: Option<String>,
+}
+
+/// "Prof (a). Dra. Maria Silva" → (Some("Profa. Dra."), "Maria Silva").
+fn separar_titulacao(texto: &str) -> (Option<String>, String) {
+    let ws: Vec<&str> = texto.split_whitespace().collect();
+    let titulo = |w: &str| {
+        let w = w.to_lowercase();
+        let w = w.trim_end_matches(['.', ',', ':']);
+        matches!(
+            w,
+            "prof" | "profa" | "prof(a)" | "prof.ª" | "profª" | "(a)" | "dr" | "dra" | "dr(a)" | "me" | "ma" | "ms"
+                | "msc" | "esp" | "mestre" | "mestra" | "doutor" | "doutora" | "professor" | "professora" | ""
+        )
+    };
+    let n = ws.iter().take_while(|w| titulo(w)).count();
+    if n == 0 {
+        return (None, texto.trim().to_string());
+    }
+    // "Prof (a)." → "Prof(a).": junta o "(a)" solto ao anterior.
+    let mut tit: Vec<String> = Vec::new();
+    for w in &ws[..n] {
+        if *w == "." {
+            if let Some(ult) = tit.last_mut() {
+                ult.push('.');
+                continue;
+            }
+        }
+        if w.starts_with("(a)") {
+            if let Some(ult) = tit.last_mut() {
+                *ult = format!("{}{}", ult.trim_end_matches('.'), w);
+                continue;
+            }
+        }
+        tit.push(w.to_string());
+    }
+    let nome = ws[n..].join(" ");
+    // "Prof. Ms. ………" no Word = espaço para o nome: fica em branco.
+    let nome = if nome.chars().all(|c| matches!(c, '.' | '…' | '_' | ' ' | '-')) { String::new() } else { nome };
+    (Some(tit.join(" ")), nome)
+}
+
+/// Linha de função na banca: "Orientadora e Presidente da Banca",
+/// "Professor Supervisor", "Membro externo"...
+fn eh_funcao(texto: &str) -> bool {
+    let b = texto.to_lowercase();
+    let t = texto.trim();
+    !t.is_empty()
+        && t.split_whitespace().count() <= 10
+        && [
+            "orientador", "orientadora", "presidente", "supervisor", "supervisora", "convidado", "convidada",
+            "examinador", "examinadora", "avaliador", "avaliadora", "membro", "interno", "interna", "externo",
+            "externa", "titular", "suplente",
+        ]
+        .iter()
+        .any(|k| b.split(|c: char| !c.is_alphanumeric()).any(|w| w == *k))
+}
+
+/// "... em 10 de dezembro de 2026, ..." ou "Aprovado em: 10/12/2026".
+fn achar_data(texto: &str) -> Option<String> {
+    let baixo = texto.to_lowercase();
+    let meses = [
+        "janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+        "novembro", "dezembro",
+    ];
+    let ws: Vec<&str> = texto.split_whitespace().collect();
+    let wl: Vec<String> = baixo.split_whitespace().map(String::from).collect();
+    for i in 0..wl.len().saturating_sub(4) {
+        let dia = wl[i].trim_start_matches('(');
+        let mes = wl[i + 2].as_str();
+        if dia.len() <= 2
+            && dia.chars().all(|c| c.is_ascii_digit())
+            && wl[i + 1] == "de"
+            && meses.contains(&mes)
+            && wl[i + 3] == "de"
+        {
+            let ano = ws[i + 4].trim_end_matches([',', '.', ';', ')']);
+            if ano.len() == 4 && ano.chars().all(|c| c.is_ascii_digit()) {
+                return Some(format!("{} de {} de {}", dia, ws[i + 2], ano));
+            }
+        }
+    }
+    // dd/mm/aaaa
+    for w in &ws {
+        let w = w.trim_end_matches([',', '.', ';']);
+        let p: Vec<&str> = w.split('/').collect();
+        if p.len() == 3 && p.iter().all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit())) && p[2].len() == 4 {
+            return Some(w.to_string());
+        }
+    }
+    None
+}
+
+/// Procura a folha de aprovação entre os blocos da capa: um trecho que fala em
+/// banca/aprovação, seguido de nomes com titulação ("Prof. Dr. ...") e, logo
+/// abaixo de cada um, a função ("Orientadora e Presidente da Banca").
+fn achar_aprovacao(textos: &[String]) -> Option<Aprovacao> {
+    let inicio = textos.iter().position(|t| {
+        let b = t.to_lowercase();
+        b.contains("banca examinadora") || b.contains("folha de aprovação") || b.contains("aprovad")
+    })?;
+    let mut ap = Aprovacao::default();
+    let mut i = inicio;
+    while i < textos.len() {
+        let t = textos[i].trim();
+        let b = t.to_lowercase();
+        if matches!(classificar(t), Especial::Resumo | Especial::Abstract | Especial::Dedicatoria
+            | Especial::Agradecimentos | Especial::Descartar) && i > inicio
+        {
+            break;
+        }
+        if ap.data.is_none() {
+            ap.data = achar_data(t);
+        }
+        let (tit, nome) = separar_titulacao(t);
+        if tit.is_some() && !eh_funcao(t) && t.split_whitespace().count() <= 12 {
+            let mut funcao = None;
+            if let Some(prox) = textos.get(i + 1) {
+                if eh_funcao(prox) && !prox.to_lowercase().contains("banca examinadora") {
+                    funcao = Some(prox.trim().to_string());
+                    i += 1;
+                }
+            }
+            ap.banca.push(Membro { titulacao: tit, nome, funcao });
+        } else if b.starts_with("orientador") && t.contains(':') {
+            // linha da folha de rosto, não da banca
+        }
+        i += 1;
+    }
+    (!ap.banca.is_empty() || ap.data.is_some()).then_some(ap)
 }
 
 /// Aproveita da capa/folha de rosto feitas no Word o que tem rótulo claro:
@@ -519,6 +670,7 @@ fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
     let inicios = [
         "trabalho de conclusão", "monografia", "dissertação", "tese ", "projeto de pesquisa", "relatório",
     ];
+    let todos: Vec<String> = textos.iter().map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
     for t in textos {
         let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
         let baixo = t.to_lowercase();
@@ -526,19 +678,36 @@ fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
             d.natureza = Some(t.clone());
             continue;
         }
-        for (rotulo, alvo) in [("coorientador", &mut d.coorientador), ("orientador", &mut d.orientador)] {
+        for (rotulo, alvo, palavra) in [
+            ("coorientador", &mut d.coorientador, &mut d.rotulo_coorientador),
+            ("orientador", &mut d.orientador, &mut d.rotulo_orientador),
+        ] {
             if alvo.is_none() && baixo.starts_with(rotulo) {
-                if let Some((_, nome)) = t.split_once(':') {
+                if let Some((antes, nome)) = t.split_once(':') {
                     let nome = nome.trim();
                     if !nome.is_empty() && nome.split_whitespace().count() <= 12 {
                         *alvo = Some(nome.to_string());
+                        // "Orientadora:" → rótulo no feminino; "Orientador(a):" fica neutro.
+                        let a = antes.trim().to_lowercase();
+                        if a.ends_with("ora") {
+                            *palavra = Some(crate::caixa::nome(&capitalizar_primeira(antes.trim())));
+                        }
                     }
                 }
                 break;
             }
         }
     }
+    d.aprovacao = achar_aprovacao(&todos);
     d
+}
+
+fn capitalizar_primeira(s: &str) -> String {
+    let mut c = s.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().chain(c.flat_map(|x| x.to_lowercase())).collect(),
+        None => String::new(),
+    }
 }
 
 /// Ano corrente (UTC), sem depender de biblioteca de datas.
@@ -738,12 +907,15 @@ pub fn montar(
         }
     }
 
+    let aprovacao = da_capa.aprovacao;
     let mut meta = meta.clone();
     let mut aproveitados = Vec::new();
     for (campo, valor, nome) in [
         (&mut meta.natureza, da_capa.natureza, "natureza"),
         (&mut meta.orientador, da_capa.orientador, "orientador"),
         (&mut meta.coorientador, da_capa.coorientador, "coorientador"),
+        (&mut meta.rotulo_orientador, da_capa.rotulo_orientador, "palavra Orientador/Orientadora"),
+        (&mut meta.rotulo_coorientador, da_capa.rotulo_coorientador, "palavra Coorientador/Coorientadora"),
     ] {
         if campo.as_ref().map_or(true, |x| x.trim().is_empty()) && valor.is_some() {
             *campo = valor;
@@ -800,6 +972,8 @@ pub fn montar(
             d += &opt("objetivo", &m.objetivo);
             d += &opt("orientador", &m.orientador);
             d += &opt("coorientador", &m.coorientador);
+            d += &opt("rotulo-orientador", &m.rotulo_orientador);
+            d += &opt("rotulo-coorientador", &m.rotulo_coorientador);
             if !rel.palavras_chave.is_empty() {
                 d += &format!("  palavras-chave: {},\n", lista(&rel.palavras_chave));
             }
@@ -811,6 +985,9 @@ pub fn montar(
             let frente_verso = if tipo == TipoAbnt::Tese { ", frente-verso: true" } else { "" };
             doc.push(raw_typst(format!("#show: normas-abnt.with(fonte: {}{frente_verso})", s(fonte))));
             doc.push(raw_typst("#capa()\n#folha-rosto()"));
+            // NBR 14724 (4.2.1.3): a folha de aprovação é obrigatória. Usa a
+            // banca do Word quando houver; senão, gera uma com espaços em branco.
+            doc.push(raw_typst(folha_aprovacao(aprovacao, m.orientador.as_deref(), m.rotulo_orientador.as_deref(), &mut rel)));
             if let Some(c) = dedicatoria {
                 envolver(&mut doc, "#dedicatoria[", c);
             }
@@ -839,6 +1016,8 @@ pub fn montar(
             d += &opt("tipo-projeto", &m.natureza);
             d += &opt("orientador", &m.orientador);
             d += &opt("coorientador", &m.coorientador);
+            d += &opt("rotulo-orientador", &m.rotulo_orientador);
+            d += &opt("rotulo-coorientador", &m.rotulo_coorientador);
             d += &format!("  fonte: {},\n)", s(fonte));
             doc.push(raw_typst(d));
             doc.push(raw_typst("#project-cover()\n#project-title-page()\n#sumario()"));
@@ -902,6 +1081,46 @@ pub fn montar(
 
     doc.extend(texto);
     (doc, rel)
+}
+
+/// Monta `#folha-aprovacao(...)`. Sem banca no Word, põe o orientador como
+/// presidente e duas linhas em branco para os demais membros.
+fn folha_aprovacao(ap: Option<Aprovacao>, orientador: Option<&str>, rotulo: Option<&str>, rel: &mut RelatorioAbnt) -> String {
+    let ap = ap.unwrap_or_else(|| {
+        rel.avisos.push(
+            "Não achei a folha de aprovação no Word; gerei uma com a banca em branco (obrigatória pela NBR 14724). Confira.".into(),
+        );
+        let presidente = format!("{} – Presidente da banca", rotulo.unwrap_or("Orientador"));
+        let mut banca = vec![Membro {
+            titulacao: None,
+            nome: orientador.unwrap_or("").to_string(),
+            funcao: Some(presidente),
+        }];
+        for _ in 0..2 {
+            banca.push(Membro { titulacao: None, nome: String::new(), funcao: None });
+        }
+        Aprovacao { data: None, banca }
+    });
+    let mut f = String::from("#folha-aprovacao(\n");
+    if let Some(d) = &ap.data {
+        f += &format!("  data: {},\n", s(d));
+    }
+    let membros: Vec<String> = ap
+        .banca
+        .iter()
+        .map(|b| {
+            let mut m = format!("(nome: {}", s(&b.nome));
+            if let Some(t) = &b.titulacao {
+                m += &format!(", titulacao: {}", s(t));
+            }
+            if let Some(fu) = &b.funcao {
+                m += &format!(", funcao: {}", s(fu));
+            }
+            m + ")"
+        })
+        .collect();
+    f += &format!("  banca: ({},),\n)", membros.join(", "));
+    f
 }
 
 fn cab_is_some(secoes: &[(Option<Value>, Vec<Value>)]) -> bool {

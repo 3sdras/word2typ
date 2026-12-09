@@ -24,6 +24,8 @@ modo abnt:
   --fonte <nome>             fonte instalada (padrão: Times New Roman)
   --titulo, --subtitulo, --autor, --instituicao, --faculdade, --programa,
   --local, --ano, --orientador, --coorientador, --natureza, --objetivo
+  --rotulo-orientador Orientador|Orientadora   palavra usada antes do nome
+  --rotulo-coorientador Coorientador|Coorientadora
   --listar-fontes            mostra as fontes disponíveis e sai
 ";
 
@@ -88,6 +90,8 @@ fn executar() -> anyhow::Result<()> {
             "--ano" => meta.ano = Some(valor()?.parse()?),
             "--orientador" => meta.orientador = Some(valor()?),
             "--coorientador" => meta.coorientador = Some(valor()?),
+            "--rotulo-orientador" => meta.rotulo_orientador = Some(valor()?),
+            "--rotulo-coorientador" => meta.rotulo_coorientador = Some(valor()?),
             "--natureza" => meta.natureza = Some(valor()?),
             "--objetivo" => meta.objetivo = Some(valor()?),
             _ if a.starts_with("--") => anyhow::bail!("opção desconhecida: {a}"),

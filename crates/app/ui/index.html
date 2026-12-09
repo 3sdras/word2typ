@@ -52,11 +52,11 @@
           <div class="cards" role="radiogroup" aria-label="Formato de saída">
             <button type="button" class="opt-card" role="radio" data-modo="ferrmat" aria-checked="true">
               <strong>ferrmat</strong>
-              <span class="small muted">Tema periódico ardósia com caixas de nota, dica, atenção e destaque</span>
+              <span class="small muted">Documentos informais (apostilas, notas de aula, listas, materiais didáticos), com caixas de nota, dica, atenção e destaque. Não serve para TCC.</span>
             </button>
             <button type="button" class="opt-card" role="radio" data-modo="abnt" aria-checked="false">
               <strong>ABNT</strong>
-              <span class="small muted">Trabalhos acadêmicos com o abntyp</span>
+              <span class="small muted">Trabalhos acadêmicos formais (TCC, dissertação, tese, projeto, relatório, artigo) nas normas da ABNT</span>
             </button>
           </div>
         </section>
@@ -105,8 +105,16 @@
                 <div class="field" data-meta="local"><label class="field-label" for="m-local">Local</label><input id="m-local" type="text"></div>
                 <div class="field field-ano" data-meta="ano"><label class="field-label" for="m-ano">Ano</label><input id="m-ano" type="number" min="1900" max="2999" step="1"></div>
               </div>
-              <div class="field" data-meta="orientador"><label class="field-label" for="m-orientador">Orientador(a)</label><input id="m-orientador" type="text"></div>
-              <div class="field" data-meta="coorientador"><label class="field-label" for="m-coorientador">Coorientador(a)</label><input id="m-coorientador" type="text"></div>
+              <div class="field-grupo" data-meta="orientador">
+                <div class="field"><label class="field-label" for="m-orientador">Orientador(a)</label><input id="m-orientador" type="text"></div>
+                <div class="field field-rotulo"><label class="field-label" for="m-rotulo_orientador">Palavra antes do nome</label>
+                  <select id="m-rotulo_orientador"><option value="">Como está no Word (ou Orientador)</option><option value="Orientador">Orientador</option><option value="Orientadora">Orientadora</option></select></div>
+              </div>
+              <div class="field-grupo" data-meta="coorientador">
+                <div class="field"><label class="field-label" for="m-coorientador">Coorientador(a)</label><input id="m-coorientador" type="text"></div>
+                <div class="field field-rotulo"><label class="field-label" for="m-rotulo_coorientador">Palavra antes do nome</label>
+                  <select id="m-rotulo_coorientador"><option value="">Como está no Word (ou Coorientador)</option><option value="Coorientador">Coorientador</option><option value="Coorientadora">Coorientadora</option></select></div>
+              </div>
               <div class="field" data-meta="natureza"><label class="field-label" for="m-natureza">Natureza (texto da folha de rosto)</label><textarea id="m-natureza" rows="3"></textarea></div>
               <div class="field" data-meta="objetivo"><label class="field-label" for="m-objetivo">Objetivo</label><textarea id="m-objetivo" rows="2"></textarea></div>
             </div>
@@ -131,7 +139,7 @@
         <h1>Do Word ao Typst em três passos</h1>
         <ol class="steps">
           <li><span class="step-n">1</span><div><strong>Escolha o arquivo</strong><br><span class="muted">Arraste um .docx para a barra lateral ou clique para localizá-lo.</span></div></li>
-          <li><span class="step-n">2</span><div><strong>Defina o formato</strong><br><span class="muted">ferrmat para artigos e materiais com caixas; ABNT para trabalhos acadêmicos.</span></div></li>
+          <li><span class="step-n">2</span><div><strong>Defina o formato</strong><br><span class="muted">ferrmat para documentos informais (apostilas, notas de aula); ABNT para TCC, dissertação, tese e demais trabalhos acadêmicos.</span></div></li>
           <li><span class="step-n">3</span><div><strong>Converta e ajuste</strong><br><span class="muted">Confira a prévia, revise as caixas sugeridas e edite o código Typst se quiser.</span></div></li>
         </ol>
       </div>

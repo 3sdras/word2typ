@@ -117,6 +117,7 @@ h1, h2 { margin: 0; }
 .field-row { display: flex; gap: 8px; }
 .field-row .field { flex: 1; }
 .field-row .field-ano { flex: 0 0 82px; }
+.field-grupo .field-rotulo { margin-top: -4px; }
 input[type=text], input[type=number], select, textarea {
   font: inherit; color: var(--text); background: var(--input-bg);
   border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; width: 100%;

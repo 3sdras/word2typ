@@ -450,6 +450,21 @@ def gerar_tcc_word() -> Path:
     natureza.paragraph_format.left_indent = Cm(8)
     doc.add_paragraph("Orientadora: Profa. Dra. Maria Souza")
 
+    # 2b. Folha de aprovação feita à mão (como nos modelos de curso)
+    doc.add_paragraph(
+        "Trabalho aprovado pelo curso de Licenciatura em Matemática, em "
+        "10 de dezembro de 2026, pela banca examinadora constituída pelos professores:"
+    )
+    for texto in (
+        "Prof (a). Dra. Maria Souza",
+        "Orientadora e Presidente da Banca",
+        "Prof. Ms. ………….",
+        "Professor Supervisor",
+        "Prof . Dr. ……….",
+        "Professor Convidado",
+    ):
+        centro(texto)
+
     # 3. Resumo
     negrito("RESUMO")
     doc.add_paragraph(

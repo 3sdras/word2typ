@@ -16,6 +16,9 @@
 #show: normas-abnt.with(fonte: "Libertinus Serif")
 #capa()
 #folha-rosto()
+#folha-aprovacao(
+  banca: ((nome: "Prof. Dr. Orientador", funcao: "Orientador – Presidente da banca"), (nome: ""), (nome: ""),),
+)
 #agradecimentos[
 Agradeço aos colegas do departamento de matemática pelo apoio durante a elaboração deste trabalho.
 

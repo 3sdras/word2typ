@@ -2,7 +2,7 @@
 
 Gerado por scripts/vendor-packages.sh. Não edite os pacotes à mão.
 
-- abntyp 0.8.0 (commit 660b66d92d10360c40e07ee39a2af57893187194)
+- abntyp 0.8.0 (commit 4fb1e544ef0cba89028e9a21b54d2af9b405dcfe)
 - ferrmat 0.1.3 (commit b2fde0aa3345586bbbfebaf5820e1677e35cd181)
 
 ## Dependências (copiadas do repositório typst/packages)
@@ -12,5 +12,6 @@ Gerado por scripts/vendor-packages.sh. Não edite os pacotes à mão.
 - touying 0.7.4 (usado pelo abntyp, modelo de slides)
 - uniwarn 0.1.1 (usado pelo touying)
 
-O script não atualiza estas: se uma nova versão do abntyp/ferrmat pedir outra
-versão, copie-a de https://github.com/typst/packages/tree/main/packages/preview.
+Este script não atualiza estas: se uma nova versão do abntyp/ferrmat pedir outra
+versão, copie-a de https://github.com/typst/packages/tree/main/packages/preview
+e atualize esta lista no script.

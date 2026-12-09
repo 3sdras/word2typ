@@ -2,8 +2,8 @@
 
 Converte arquivos do Word (`.docx`) em **Typst** e **PDF**, com duas saídas:
 
-- **ferrmat**: tema `tema-periodico-ardosia` e caixas (nota, dica, atenção, destaque, teorema, definição...) inseridas onde a heurística recomenda.
-- **ABNT**: documento montado com o [abntyp](https://github.com/3sdras/abntyp): TCC, dissertação, tese, projeto de pesquisa, relatório técnico ou artigo.
+- **ferrmat**: para **documentos informais** (apostilas, notas de aula, listas de exercícios, materiais didáticos). Tema `tema-periodico-ardosia` e caixas (nota, dica, atenção, destaque, teorema, definição...) inseridas onde a heurística recomenda. Não use para TCC.
+- **ABNT**: documento montado com o [abntyp](https://github.com/3sdras/abntyp): TCC, dissertação, tese, projeto de pesquisa, relatório técnico ou artigo. Para TCC, dissertação e tese o word2typ gera a folha de aprovação (NBR 14724), aproveitando data e banca do Word quando houver, e deixa escolher entre "Orientador" e "Orientadora" (idem para coorientador).
 
 O compilador Typst e os pacotes ([abntyp](https://github.com/3sdras/abntyp), [ferrmat](https://github.com/3sdras/ferrmat) e as dependências deles) vão **dentro** do programa: nada é baixado na hora de converter.
 
@@ -34,7 +34,7 @@ word2typ apostila.docx --modo ferrmat --caixas equilibrado
 # dissertação no padrão ABNT
 word2typ dissertacao.docx --modo abnt --tipo dissertacao \
   --instituicao "Universidade Federal de Jataí" --programa "PROFMAT" \
-  --local "Jataí" --orientador "Prof. Dr. Fulano" --fonte "Times New Roman"
+  --local "Jataí" --orientador "Profa. Dra. Fulana" --rotulo-orientador Orientadora --fonte "Times New Roman"
 
 # fontes que o programa enxerga (para escolher a fonte ABNT)
 word2typ --listar-fontes

@@ -8,8 +8,9 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 const BASE_W = 700; // largura CSS da página a 100% de zoom
 const META_CAMPOS = ['titulo', 'subtitulo', 'autor', 'instituicao', 'faculdade', 'programa', 'local', 'ano',
-  'orientador', 'coorientador', 'natureza', 'objetivo'];
-const META_PERSISTE = ['instituicao', 'faculdade', 'programa', 'local', 'orientador', 'coorientador'];
+  'orientador', 'coorientador', 'natureza', 'objetivo', 'rotulo_orientador', 'rotulo_coorientador'];
+const META_PERSISTE = ['instituicao', 'faculdade', 'programa', 'local', 'orientador', 'coorientador',
+  'rotulo_orientador', 'rotulo_coorientador'];
 const NIVEIS = {
   conservador: 'Só cria caixas quando o texto deixa a intenção muito clara.',
   equilibrado: 'Cria caixas em casos claros e prováveis. Recomendado.',
@@ -91,6 +92,7 @@ function renderArquivo() {
 }
 
 function metaVisivel(campo) {
+  campo = campo.replace(/^rotulo_/, '');
   if ((campo === 'orientador' || campo === 'coorientador') && ['relatorio', 'artigo'].includes(state.tipo)) return false;
   if ((campo === 'natureza' || campo === 'objetivo') && state.tipo === 'artigo') return false;
   return true;

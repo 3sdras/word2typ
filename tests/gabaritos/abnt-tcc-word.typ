@@ -10,11 +10,16 @@ João Pedro da Silva",
   ano: 2026,
   natureza: "Trabalho de Conclusão de Curso apresentado ao curso de Licenciatura em Matemática da Universidade Federal de Exemplo, como requisito para obtenção do título de Licenciada em Matemática.",
   orientador: "Profa. Dra. Maria Souza",
+  rotulo-orientador: "Orientadora",
   palavras-chave: ("Jogos", "Multiplicação", "Lúdico",),
 )
 #show: normas-abnt.with(fonte: "Libertinus Serif")
 #capa()
 #folha-rosto()
+#folha-aprovacao(
+  data: "10 de dezembro de 2026",
+  banca: ((nome: "Maria Souza", titulacao: "Prof(a). Dra.", funcao: "Orientadora e Presidente da Banca"), (nome: "", titulacao: "Prof. Ms.", funcao: "Professor Supervisor"), (nome: "", titulacao: "Prof. Dr.", funcao: "Professor Convidado"),),
+)
 #dedicatoria[
 Aos nossos pais, pelo apoio de sempre.
 
