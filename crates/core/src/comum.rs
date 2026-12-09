@@ -57,15 +57,38 @@ fn e_legenda(b: &Value) -> Option<String> {
     Some(ast::block_text(b).trim().to_string())
 }
 
-/// "Figura 1 – Gráfico" → "Gráfico" (o Typst numera sozinho).
-pub fn sem_rotulo(legenda: &str) -> String {
-    let ws: Vec<&str> = legenda.split_whitespace().collect();
-    let rotulos = ["figura", "tabela", "quadro", "gráfico", "grafico", "ilustração", "imagem", "fig."];
-    let numero = ws.get(1).map_or(false, |w| {
+const ROTULOS: [&str; 10] =
+    ["figura", "tabela", "quadro", "gráfico", "grafico", "ilustração", "imagem", "fig.", "fotografia", "mapa"];
+
+/// A palavra `i` é um rótulo seguido de número ("Figura 3", "Gráfico 2 -")?
+fn rotulo_em(ws: &[&str], i: usize) -> bool {
+    let numero = ws.get(i + 1).map_or(false, |w| {
         let w = w.trim_end_matches(['.', ':', '-', '–']);
         !w.is_empty() && w.chars().all(|c| c.is_ascii_digit() || c == '.')
     });
-    if numero && rotulos.contains(&ws[0].to_lowercase().as_str()) {
+    numero && ROTULOS.contains(&ws[i].to_lowercase().as_str())
+}
+
+/// Texto que começa como legenda ("Figura 1 - ...") dividido em legendas, uma
+/// por rótulo: "Figura 7 - A Figura 8 - B" → ["Figura 7 - A", "Figura 8 - B"].
+pub fn partes_de_legenda(texto: &str) -> Option<Vec<String>> {
+    let ws: Vec<&str> = texto.split_whitespace().collect();
+    if ws.is_empty() || !rotulo_em(&ws, 0) {
+        return None;
+    }
+    let inicios: Vec<usize> = (0..ws.len()).filter(|&i| rotulo_em(&ws, i)).collect();
+    let mut partes = Vec::new();
+    for (k, &ini) in inicios.iter().enumerate() {
+        let fim = inicios.get(k + 1).copied().unwrap_or(ws.len());
+        partes.push(ws[ini..fim].join(" "));
+    }
+    Some(partes)
+}
+
+/// "Figura 1 – Gráfico" → "Gráfico" (o Typst numera sozinho).
+pub fn sem_rotulo(legenda: &str) -> String {
+    let ws: Vec<&str> = legenda.split_whitespace().collect();
+    if !ws.is_empty() && rotulo_em(&ws, 0) {
         let mut k = 2;
         while k < ws.len() && matches!(ws[k], "-" | "–" | "—" | ":" | ".") {
             k += 1;
@@ -74,6 +97,30 @@ pub fn sem_rotulo(legenda: &str) -> String {
         return resto.trim_start_matches(['-', '–', '—', ':', '.', ' ']).to_string();
     }
     legenda.to_string()
+}
+
+/// `kind` e `supplement` do #figure pelo rótulo da legenda: gráficos e quadros
+/// têm numeração e lista próprias na ABNT (NBR 14724 4.2.1.9).
+fn tipo_da_figura(legenda: &str, padrao: &str) -> String {
+    let primeira = legenda.split_whitespace().next().unwrap_or("").to_lowercase();
+    match primeira.as_str() {
+        "gráfico" | "grafico" => "kind: \"grafico\", supplement: [Gráfico]".into(),
+        "quadro" => "kind: \"quadro\", supplement: [Quadro]".into(),
+        _ => format!("kind: {padrao}"),
+    }
+}
+
+/// Caminhos das imagens de um parágrafo só de imagens.
+fn imagens_do_paragrafo(b: &Value) -> Vec<String> {
+    if !so_imagem(b) {
+        return vec![];
+    }
+    ast::para_inlines(b)
+        .into_iter()
+        .flatten()
+        .filter(|i| ast::tag(i) == "Image")
+        .filter_map(|i| ast::content(i)[2][0].as_str().map(String::from))
+        .collect()
 }
 
 fn so_imagem(b: &Value) -> bool {
@@ -110,6 +157,21 @@ pub fn normalizar(blocks: Vec<Value>) -> Vec<Value> {
                 t["c"][1] = json!([null, []]);
                 out.extend(legenda_como_div(&legenda));
                 out.push(t);
+            }
+            "Header" => {
+                let texto = ast::block_text(&b);
+                if texto.trim().is_empty() {
+                    // Título vazio no Word (só um parágrafo em branco com estilo
+                    // de título): viraria uma entrada vazia no sumário.
+                    continue;
+                }
+                if partes_de_legenda(texto.trim()).is_some() {
+                    // Legenda digitada com estilo de título ("Figura 1 - ...").
+                    let inlines = ast::content(&b)[2].clone();
+                    out.push(json!({"t": "Div", "c": [["", [], [["custom-style", "caption"]]], [{"t": "Para", "c": inlines}]]}));
+                    continue;
+                }
+                out.push(b);
             }
             "Div" => {
                 let mut d = b.clone();
@@ -187,11 +249,31 @@ pub fn legendas(blocks: Vec<Value>) -> Vec<Value> {
             };
             if let Some(pos) = alvo {
                 let ilustracao = if pos == usize::MAX { out.pop().unwrap() } else { blocks[pos].clone() };
+                // Várias legendas para várias imagens lado a lado no mesmo parágrafo.
+                let partes = partes_de_legenda(&leg).unwrap_or_default();
+                let imagens = imagens_do_paragrafo(&ilustracao);
+                if partes.len() > 1 && partes.len() == imagens.len() {
+                    let mut g = format!("#[\n#grid(columns: {}, gutter: 1em, align: bottom,\n", imagens.len());
+                    for (img, leg) in imagens.iter().zip(&partes) {
+                        g += &format!(
+                            "  figure(image(\"{}\", width: 100%), {}, caption: [{}]),\n",
+                            ast::escape_string(img),
+                            tipo_da_figura(leg, "image"),
+                            ast::escape_markup(&sem_rotulo(leg))
+                        );
+                    }
+                    g += ")";
+                    out.push(raw_typst(g));
+                    out.push(raw_typst(FIM_FIGURA));
+                    i = if pos == usize::MAX { i + 1 } else { pos + 1 };
+                    continue;
+                }
                 // Envolve nós mesmos em #figure, em vez de usar a legenda de
                 // tabela do pandoc, cuja saída muda entre versões.
                 let tipo = if ast::tag(&ilustracao) == "Table" { "table" } else { "image" };
                 out.push(raw_typst(format!(
-                    "#figure(kind: {tipo}, caption: [{}])[",
+                    "#figure({}, caption: [{}])[",
+                    tipo_da_figura(&leg, tipo),
                     ast::escape_markup(&texto)
                 )));
                 out.push(ilustracao);
@@ -215,5 +297,58 @@ mod tests {
         assert_eq!(sem_rotulo("Figura 1 – Gráfico de exemplo"), "Gráfico de exemplo");
         assert_eq!(sem_rotulo("Tabela 2: Notas"), "Notas");
         assert_eq!(sem_rotulo("Gráfico de pizza"), "Gráfico de pizza");
+    }
+}
+
+/// Links internos ("#rótulo") para âncoras que não existem mais (por exemplo, o
+/// sumário feito à mão no Word aponta para títulos que viraram legendas) viram
+/// texto simples: no Typst, um link para rótulo inexistente é erro.
+pub fn sem_links_quebrados(blocks: Vec<Value>) -> Vec<Value> {
+    let mut ids = std::collections::HashSet::new();
+    coletar_ids(&Value::Array(blocks.clone()), &mut ids);
+    blocks.into_iter().map(|b| consertar(b, &ids)).collect()
+}
+
+fn coletar_ids(v: &Value, ids: &mut std::collections::HashSet<String>) {
+    match v {
+        Value::Object(o) => {
+            if let (Some(t), Some(c)) = (o.get("t").and_then(|t| t.as_str()), o.get("c")) {
+                let attr = match t {
+                    "Header" => Some(&c[1]),
+                    "Div" | "Span" | "Table" | "Figure" | "CodeBlock" | "Image" | "Link" | "Code" => Some(&c[0]),
+                    _ => None,
+                };
+                if let Some(id) = attr.and_then(|a| a[0].as_str()).filter(|id| !id.is_empty()) {
+                    ids.insert(id.to_string());
+                }
+            }
+            for x in o.values() {
+                coletar_ids(x, ids);
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| coletar_ids(x, ids)),
+        _ => {}
+    }
+}
+
+fn consertar(v: Value, ids: &std::collections::HashSet<String>) -> Value {
+    match v {
+        Value::Array(a) => {
+            let mut out = Vec::with_capacity(a.len());
+            for x in a {
+                let quebrado = ast::tag(&x) == "Link"
+                    && x["c"][2][0].as_str().map_or(false, |u| u.starts_with('#') && !ids.contains(&u[1..]));
+                if quebrado {
+                    for i in x["c"][1].as_array().cloned().unwrap_or_default() {
+                        out.push(consertar(i, ids));
+                    }
+                } else {
+                    out.push(consertar(x, ids));
+                }
+            }
+            Value::Array(out)
+        }
+        Value::Object(o) => Value::Object(o.into_iter().map(|(k, x)| (k, consertar(x, ids))).collect()),
+        x => x,
     }
 }

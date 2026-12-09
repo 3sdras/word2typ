@@ -46,9 +46,12 @@ Elaborado pelo autor (2026).
 
 ]
 #secao("REFERÊNCIAS")
+#[
+#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)
 AUTOR, A. Título do livro sobre álgebra linear. 2. ed. São Paulo: Editora Exemplo, 2020.
 
 SOBRENOME, N. Ensino de matemática com tecnologia. Revista Exemplo, Belo Horizonte, v. 10, n. 2, p. 33-48, 2019.
 
+]
 #apendice("A", "Questionário")
 Este apêndice apresenta o questionário aplicado aos estudantes participantes da pesquisa.

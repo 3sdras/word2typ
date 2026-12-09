@@ -36,6 +36,9 @@ pub struct Metadados {
     pub titulo: Option<String>,
     pub subtitulo: Option<String>,
     pub autor: Option<String>,
+    /// Coautores (além de `autor`); cada um vai numa linha da capa.
+    #[serde(default)]
+    pub autores: Vec<String>,
     pub instituicao: Option<String>,
     pub faculdade: Option<String>,
     pub programa: Option<String>,
@@ -64,6 +67,8 @@ enum Especial {
     Referencias,
     Apendice(String, String),
     Anexo(String, String),
+    /// "ANEXOS", "APÊNDICES", "ANEXOS/APÊNDICES": só separa; o abntyp não usa.
+    Divisoria,
     Normal,
 }
 
@@ -104,9 +109,10 @@ fn classificar(titulo: &str) -> Especial {
         }
         "agradecimentos" | "agradecimento" => return Especial::Agradecimentos,
         "dedicatória" | "dedicatoria" => return Especial::Dedicatoria,
-        "referências" | "referencias" | "referências bibliográficas" | "bibliografia" => {
-            return Especial::Referencias
-        }
+        "referências" | "referencias" | "referências bibliográficas" | "referencias bibliograficas"
+        | "bibliografia" => return Especial::Referencias,
+        "anexos" | "apêndices" | "apendices" | "anexos/apêndices" | "apêndices/anexos" | "anexos e apêndices"
+        | "apêndices e anexos" | "anexos / apêndices" | "apêndices / anexos" => return Especial::Divisoria,
         _ => {}
     }
     // "APÊNDICE A – Questionário" / "ANEXO B - Norma"
@@ -265,7 +271,23 @@ fn corpo(blocks: Vec<Value>) -> Vec<Value> {
                             && matches!(ast::content(p)[1].as_str(), Some(crate::comum::FIM_FIGURA) | Some(FIM_TABELA)))
                 });
                 if anterior_e_ilustracao && texto.trim_start().to_lowercase().starts_with("fonte:") {
-                    let resto = ast::strip_leading_words(ast::para_inlines(&b).unwrap(), 1);
+                    // Figuras lado a lado: "Fonte: X Fonte: X" vira uma fonte só.
+                    let partes: Vec<String> = texto
+                        .split("Fonte:")
+                        .map(|p| p.trim().to_string())
+                        .filter(|p| !p.is_empty())
+                        .collect();
+                    let resto = if partes.len() > 1 {
+                        let mut unicas: Vec<String> = Vec::new();
+                        for p in partes {
+                            if !unicas.contains(&p) {
+                                unicas.push(p);
+                            }
+                        }
+                        vec![serde_json::json!({"t": "Str", "c": unicas.join("; ")})]
+                    } else {
+                        ast::strip_leading_words(ast::para_inlines(&b).unwrap(), 1)
+                    };
                     out.push(raw_typst("#fonte["));
                     out.push(ast::para(resto));
                     out.push(raw_typst("]"));
@@ -316,6 +338,298 @@ fn natureza_padrao(tipo: TipoAbnt, m: &Metadados) -> (Option<String>, Option<Str
     }
 }
 
+/// Texto do parágrafo é só um marco de seção ("RESUMO", "Apêndice A - X")?
+/// Esses parágrafos, comuns em Word sem estilos de título, viram títulos.
+fn marco(b: &Value) -> Option<Especial> {
+    if !matches!(ast::tag(b), "Para" | "Plain") {
+        return None;
+    }
+    let texto = ast::block_text(b);
+    let t = texto.trim();
+    if t.is_empty() || t.split_whitespace().count() > 14 {
+        return None;
+    }
+    // Linha de sumário feito à mão ("APÊNDICE A – Questionário ..... 22").
+    let ultima = t.split_whitespace().last().unwrap_or("");
+    if t.contains("..") || t.contains('…') || ultima.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    match classificar(t) {
+        Especial::Normal => None,
+        e => Some(e),
+    }
+}
+
+fn como_titulo(b: &Value) -> Value {
+    let inlines = ast::para_inlines(b).cloned().unwrap_or_default();
+    serde_json::json!({"t": "Header", "c": [1, ["", [], []], inlines]})
+}
+
+/// Antes do primeiro título, só interessam as seções reconhecidas (resumo,
+/// dedicatória...); o resto é capa/folha de rosto/folha de aprovação feitas à
+/// mão. Depois, parágrafos "Apêndice A - ..." e "ANEXOS" viram títulos.
+fn promover_marcos(blocks: Vec<Value>) -> Vec<Value> {
+    let primeiro_h1 = blocks.iter().position(|b| ast::header_level(b) == Some(1)).unwrap_or(blocks.len());
+    // "REFERÊNCIAS" solto só vira título se o Word não tiver esse título e
+    // antes dos apêndices (planos de aula anexados costumam ter "Referências:").
+    let mut referencias_ok = !blocks.iter().any(|b| {
+        ast::tag(b) == "Header" && matches!(classificar(&sem_numeracao(&ast::block_text(b)).1), Especial::Referencias)
+    });
+    let mut out = Vec::with_capacity(blocks.len());
+    for (i, b) in blocks.into_iter().enumerate() {
+        match marco(&b) {
+            Some(Especial::Apendice(..) | Especial::Anexo(..) | Especial::Divisoria) => {
+                referencias_ok = false;
+                out.push(como_titulo(&b))
+            }
+            Some(Especial::Referencias) if referencias_ok && i >= primeiro_h1 => {
+                referencias_ok = false;
+                out.push(como_titulo(&b))
+            }
+            Some(_) if i < primeiro_h1 => out.push(como_titulo(&b)),
+            _ => out.push(b),
+        }
+    }
+    out
+}
+
+/// Limpezas do Word: parágrafos vazios, marca-texto e tabelas de uma coluna
+/// usadas como moldura (o conteúdo sai da tabela). Títulos em CAIXA ALTA de
+/// nível 3 em diante voltam ao normal (o abntyp põe 1 e 2 em maiúsculas).
+fn limpar(blocks: Vec<Value>, rel: &mut RelatorioAbnt) -> Vec<Value> {
+    let mut marcas = 0;
+    let mut out = Vec::with_capacity(blocks.len());
+    for b in blocks {
+        match ast::tag(&b) {
+            "Para" | "Plain" => {
+                let inl = ast::para_inlines(&b).cloned().unwrap_or_default();
+                let vazio = ast::block_text(&b).trim().is_empty()
+                    && !serde_json::to_string(&inl).unwrap_or_default().contains("\"Image\"");
+                if vazio {
+                    continue;
+                }
+                let mut nb = b.clone();
+                nb["c"] = Value::Array(sem_marca_texto(inl, &mut marcas));
+                out.push(nb);
+            }
+            "Header" => {
+                let mut nb = b.clone();
+                let inl = ast::content(&b)[2].as_array().cloned().unwrap_or_default();
+                nb["c"][2] = Value::Array(sem_marca_texto(inl, &mut marcas));
+                let texto = ast::block_text(&nb);
+                if ast::header_level(&nb).unwrap_or(1) >= 3 && crate::caixa::toda_maiuscula(&texto) {
+                    nb = renomear_titulo(&nb, &crate::caixa::frase(&texto));
+                }
+                out.push(nb);
+            }
+            "Table" if ast::content(&b)[2].as_array().map_or(false, |c| c.len() == 1) => {
+                out.extend(limpar(conteudo_das_celulas(&b), rel));
+            }
+            "BlockQuote" => {
+                let filhos = limpar(ast::content(&b).as_array().cloned().unwrap_or_default(), rel);
+                if !filhos.is_empty() {
+                    out.push(serde_json::json!({"t": "BlockQuote", "c": filhos}));
+                }
+            }
+            _ => out.push(b),
+        }
+    }
+    if marcas > 0 {
+        rel.avisos.push(format!("{marcas} trecho(s) com marca-texto do Word: a marcação foi retirada."));
+    }
+    out
+}
+
+/// Recuo feito com citação no Word (comum na dedicatória): só o texto.
+fn sem_citacao(blocks: Vec<Value>) -> Vec<Value> {
+    let mut out = Vec::new();
+    for b in blocks {
+        if ast::tag(&b) == "BlockQuote" {
+            out.extend(sem_citacao(ast::content(&b).as_array().cloned().unwrap_or_default()));
+        } else {
+            out.push(b);
+        }
+    }
+    out
+}
+
+/// Tira Spans de marca-texto (classe "mark"), mantendo o texto.
+fn sem_marca_texto(inlines: Vec<Value>, n: &mut usize) -> Vec<Value> {
+    let mut out = Vec::with_capacity(inlines.len());
+    for i in inlines {
+        if ast::tag(&i) == "Span" && i["c"][0][1].as_array().map_or(false, |c| c.iter().any(|x| x == "mark")) {
+            *n += 1;
+            let dentro = i["c"][1].as_array().cloned().unwrap_or_default();
+            out.extend(sem_marca_texto(dentro, n));
+            continue;
+        }
+        let mut i = i;
+        // Recursão em negrito, itálico etc. (conteúdo é uma lista de inlines).
+        if matches!(ast::tag(&i), "Strong" | "Emph" | "Underline" | "Strikeout" | "SmallCaps" | "Superscript" | "Subscript") {
+            let dentro = i["c"].as_array().cloned().unwrap_or_default();
+            i["c"] = Value::Array(sem_marca_texto(dentro, n));
+        }
+        out.push(i);
+    }
+    out
+}
+
+/// Blocos de todas as células de uma tabela, em ordem.
+fn conteudo_das_celulas(t: &Value) -> Vec<Value> {
+    let c = ast::content(t);
+    let mut linhas: Vec<Value> = Vec::new();
+    linhas.extend(c[3][1].as_array().cloned().unwrap_or_default());
+    for body in c[4].as_array().into_iter().flatten() {
+        linhas.extend(body[2].as_array().cloned().unwrap_or_default());
+        linhas.extend(body[3].as_array().cloned().unwrap_or_default());
+    }
+    linhas.extend(c[5][1].as_array().cloned().unwrap_or_default());
+    let mut out = Vec::new();
+    for linha in &linhas {
+        for cell in linha[1].as_array().into_iter().flatten() {
+            out.extend(cell[4].as_array().cloned().unwrap_or_default());
+        }
+    }
+    out
+}
+
+#[derive(Default)]
+struct DadosDaCapa {
+    natureza: Option<String>,
+    orientador: Option<String>,
+    coorientador: Option<String>,
+}
+
+/// Aproveita da capa/folha de rosto feitas no Word o que tem rótulo claro:
+/// o texto de natureza ("Trabalho de Conclusão de Curso apresentado...") e
+/// "Orientador(a): Nome".
+fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
+    let mut d = DadosDaCapa::default();
+    let mut textos: Vec<String> = Vec::new();
+    for b in blocos {
+        match ast::tag(b) {
+            "BlockQuote" | "Div" => {
+                for f in ast::content(b).as_array().into_iter().flatten().chain(b["c"][1].as_array().into_iter().flatten()) {
+                    textos.push(ast::block_text(f));
+                }
+            }
+            _ => textos.push(ast::block_text(b)),
+        }
+    }
+    let inicios = [
+        "trabalho de conclusão", "monografia", "dissertação", "tese ", "projeto de pesquisa", "relatório",
+    ];
+    for t in textos {
+        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+        let baixo = t.to_lowercase();
+        if d.natureza.is_none() && t.split_whitespace().count() >= 8 && inicios.iter().any(|i| baixo.starts_with(i)) {
+            d.natureza = Some(t.clone());
+            continue;
+        }
+        for (rotulo, alvo) in [("coorientador", &mut d.coorientador), ("orientador", &mut d.orientador)] {
+            if alvo.is_none() && baixo.starts_with(rotulo) {
+                if let Some((_, nome)) = t.split_once(':') {
+                    let nome = nome.trim();
+                    if !nome.is_empty() && nome.split_whitespace().count() <= 12 {
+                        *alvo = Some(nome.to_string());
+                    }
+                }
+                break;
+            }
+        }
+    }
+    d
+}
+
+/// Ano corrente (UTC), sem depender de biblioteca de datas.
+fn ano_atual() -> i32 {
+    let dias = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() / 86_400)
+        .unwrap_or(0) as i64;
+    // Algoritmo de dias → data civil (Howard Hinnant).
+    let z = dias + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let mes = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(mes <= 2)) as i32
+}
+
+/// Metadados prontos para o abntyp: autores em lista, CAIXA ALTA desfeita
+/// (o abntyp já põe em maiúsculas o que a norma pede) e "Título: subtítulo"
+/// separado, porque o abntyp acrescenta os dois-pontos.
+fn arrumar_metadados(meta: &Metadados, rel: &mut RelatorioAbnt) -> Metadados {
+    let mut m = meta.clone();
+    let vazio = |v: &Option<String>| v.as_ref().map_or(true, |x| x.trim().is_empty());
+    let mut mudou = false;
+    let mut nome = |v: &mut Option<String>| {
+        if let Some(x) = v {
+            let n = crate::caixa::nome(x.trim());
+            mudou |= n != *x;
+            *x = n;
+        }
+    };
+    let mut autores: Vec<String> = Vec::new();
+    for a in m.autor.iter().chain(m.autores.iter()) {
+        autores.extend(a.split(['\n', ';']).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()));
+    }
+    for a in autores.iter_mut() {
+        let mut o = Some(a.clone());
+        nome(&mut o);
+        *a = o.unwrap();
+    }
+    let mut vistos = Vec::new();
+    autores.retain(|a| {
+        let k = a.to_lowercase();
+        let novo = !vistos.contains(&k);
+        vistos.push(k);
+        novo
+    });
+    m.autores = autores;
+    m.autor = m.autores.first().cloned();
+    for campo in [&mut m.instituicao, &mut m.faculdade, &mut m.programa, &mut m.local, &mut m.orientador, &mut m.coorientador] {
+        nome(campo);
+    }
+    if vazio(&m.subtitulo) {
+        m.subtitulo = None;
+        if let Some((t, sub)) = m.titulo.clone().as_deref().and_then(|t| t.split_once(':')) {
+            if !sub.trim().is_empty() {
+                m.titulo = Some(t.trim().to_string());
+                m.subtitulo = Some(sub.trim().to_string());
+            }
+        }
+    }
+    if let Some(t) = &mut m.titulo {
+        *t = t.trim().trim_end_matches(':').trim().to_string();
+    }
+    for campo in [&mut m.titulo, &mut m.subtitulo, &mut m.natureza, &mut m.objetivo] {
+        if let Some(x) = campo {
+            let f = crate::caixa::frase(x);
+            mudou |= f != *x;
+            *x = f;
+        }
+    }
+    // Subtítulo começa com minúscula ("TÍTULO: subtítulo"), salvo sigla.
+    if let Some(sub) = &mut m.subtitulo {
+        let primeira = sub.split_whitespace().next().unwrap_or("");
+        if !crate::caixa::toda_maiuscula(primeira) || primeira.chars().filter(|c| c.is_alphabetic()).count() == 1 {
+            let mut c = sub.chars();
+            if let Some(f) = c.next() {
+                *sub = f.to_lowercase().chain(c).collect();
+            }
+        }
+    }
+    if mudou {
+        rel.avisos.push(
+            "Dados da capa em CAIXA ALTA foram convertidos para a grafia normal (o abntyp põe em maiúsculas o que a norma pede). Confira nomes próprios no título.".into(),
+        );
+    }
+    m
+}
+
 /// Monta todos os blocos do documento ABNT (preâmbulo incluído, como blocos
 /// Typst crus, para que o resumo passe pelo conversor do pandoc).
 pub fn montar(
@@ -326,7 +640,8 @@ pub fn montar(
     versao_abntyp: &str,
 ) -> (Vec<Value>, RelatorioAbnt) {
     let mut rel = RelatorioAbnt::default();
-    let blocks = desembrulhar(blocks);
+    let blocks = limpar(desembrulhar(blocks), &mut rel);
+    let blocks = promover_marcos(blocks);
 
     // Divide em seções de nível 1.
     let primeiro_h1 = blocks.iter().position(|b| ast::header_level(b) == Some(1));
@@ -334,6 +649,7 @@ pub fn montar(
         Some(p) => blocks.split_at(p),
         None => (&blocks[..0], &blocks[..]),
     };
+    let da_capa = dados_da_capa(antes);
     if !antes.is_empty() {
         rel.avisos.push(format!(
             "{} bloco(s) antes do primeiro título foram descartados (capa e folha de rosto feitas no Word).",
@@ -357,6 +673,7 @@ pub fn montar(
     let mut agradecimentos: Option<Vec<Value>> = None;
     let mut dedicatoria: Option<Vec<Value>> = None;
     let mut texto: Vec<Value> = Vec::new();
+    let mut listas: Vec<&str> = Vec::new();
 
     for (cab, mut conteudo) in secoes {
         let Some(cab) = cab else {
@@ -375,14 +692,33 @@ pub fn montar(
                     extrair_palavras_chave(&mut conteudo, &["keywords", "key words", "key-words"]);
                 abstract_ = Some(conteudo);
             }
+            Especial::Divisoria => {}
             Especial::Descartar => {
+                let t = normalizar(&titulo_limpo);
+                if t.starts_with("lista de figuras") || t.starts_with("lista de ilustra") {
+                    listas.push("#lista-ilustracoes(tipo: \"todas\")");
+                } else if t.starts_with("lista de tabelas") {
+                    listas.push("#lista-tabelas()");
+                } else if t.starts_with("lista de quadros") {
+                    listas.push("#lista-quadros()");
+                }
                 rel.avisos.push(format!("Seção \"{titulo}\" descartada: o abntyp gera a sua própria."));
             }
+            Especial::Agradecimentos if conteudo.is_empty() => {
+                rel.avisos.push("Agradecimentos vazios no Word: a página foi omitida.".into());
+            }
+            Especial::Dedicatoria if conteudo.is_empty() => {}
             Especial::Agradecimentos => agradecimentos = Some(conteudo),
-            Especial::Dedicatoria => dedicatoria = Some(conteudo),
+            Especial::Dedicatoria => dedicatoria = Some(sem_citacao(conteudo)),
             Especial::Referencias => {
                 texto.push(raw_typst("#secao(\"REFERÊNCIAS\")"));
+                // NBR 6023: alinhadas à esquerda, sem recuo, espaço simples e
+                // uma linha em branco entre elas.
+                texto.push(raw_typst(
+                    "#[\n#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)",
+                ));
                 texto.extend(conteudo);
+                texto.push(raw_typst("]"));
                 rel.avisos.push(
                     "Referências copiadas como texto; confira a formatação (NBR 6023).".into(),
                 );
@@ -402,7 +738,25 @@ pub fn montar(
         }
     }
 
-    let mut m = meta.clone();
+    let mut meta = meta.clone();
+    let mut aproveitados = Vec::new();
+    for (campo, valor, nome) in [
+        (&mut meta.natureza, da_capa.natureza, "natureza"),
+        (&mut meta.orientador, da_capa.orientador, "orientador"),
+        (&mut meta.coorientador, da_capa.coorientador, "coorientador"),
+    ] {
+        if campo.as_ref().map_or(true, |x| x.trim().is_empty()) && valor.is_some() {
+            *campo = valor;
+            aproveitados.push(nome);
+        }
+    }
+    if !aproveitados.is_empty() {
+        rel.avisos.push(format!(
+            "Tirado da folha de rosto do Word: {}. Confira no formulário da capa.",
+            aproveitados.join(", ")
+        ));
+    }
+    let mut m = arrumar_metadados(&meta, &mut rel);
     if m.natureza.is_none() && m.objetivo.is_none() {
         let (n, o) = natureza_padrao(tipo, &m);
         m.natureza = n;
@@ -418,7 +772,10 @@ pub fn montar(
             rel.avisos.push(format!("Campo \"{campo}\" não informado: a capa ficará incompleta."));
         }
     }
-    let ano = m.ano.unwrap_or(2026);
+    let ano = m.ano.unwrap_or_else(ano_atual);
+    let autores = m.autores.clone();
+    // Vários autores: um por linha na capa e na folha de rosto.
+    m.autor = (!autores.is_empty()).then(|| autores.join("\n"));
 
     let mut doc: Vec<Value> = Vec::new();
     let import = format!(
@@ -466,6 +823,9 @@ pub fn montar(
             if let Some(c) = abstract_ {
                 envolver(&mut doc, "#resumo-en[", c);
             }
+            for l in &listas {
+                doc.push(raw_typst(*l));
+            }
             doc.push(raw_typst("#sumario()"));
         }
         TipoAbnt::Projeto => {
@@ -491,8 +851,9 @@ pub fn montar(
             d += &opt("titulo", &m.titulo);
             d += &opt("subtitulo", &m.subtitulo);
             d += &opt("instituicao", &m.instituicao);
-            if let Some(a) = &m.autor {
-                d += &format!("  autores: ((name: {}),),\n", s(a));
+            if !autores.is_empty() {
+                let l: Vec<String> = autores.iter().map(|a| format!("(name: {})", s(a))).collect();
+                d += &format!("  autores: ({},),\n", l.join(", "));
             }
             d += &opt("local", &m.local);
             d += &format!("  ano: {ano},\n");
@@ -512,9 +873,10 @@ pub fn montar(
             let mut d = String::from("#show: artigo.with(\n");
             d += &opt("titulo", &m.titulo);
             d += &opt("subtitulo", &m.subtitulo);
-            if let Some(a) = &m.autor {
-                let afil = m.instituicao.as_deref().unwrap_or("");
-                d += &format!("  autores: ((name: {}, affiliation: {}),),\n", s(a), s(afil));
+            if !autores.is_empty() {
+                let afil = s(m.instituicao.as_deref().unwrap_or(""));
+                let l: Vec<String> = autores.iter().map(|a| format!("(name: {}, affiliation: {afil})", s(a))).collect();
+                d += &format!("  autores: ({},),\n", l.join(", "));
             }
             if !rel.palavras_chave.is_empty() {
                 d += &format!("  palavras-chave: {},\n", lista(&rel.palavras_chave));

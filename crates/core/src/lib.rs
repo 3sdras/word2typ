@@ -3,6 +3,7 @@
 
 pub mod abnt;
 pub mod ast;
+pub mod caixa;
 pub mod comum;
 pub mod compile;
 pub mod docx;
@@ -115,13 +116,15 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
             let versao = compile::versao_embutida("abntyp").context("abntyp não está embutido")?;
             let mut m = meta.clone();
             m.titulo = m.titulo.or(titulo_docx);
-            m.autor = m.autor.or(autor_docx);
+            if m.autores.is_empty() {
+                m.autor = m.autor.or(autor_docx);
+            }
             let (b, rel) = abnt::montar(blocos, *tipo, &m, fonte, &versao);
             avisos.extend(rel.avisos);
             (String::new(), b)
         }
     };
-    doc["blocks"] = Value::Array(novos_blocos);
+    doc["blocks"] = Value::Array(comum::sem_links_quebrados(novos_blocos));
     // O pandoc não precisa repetir título/autor: o preâmbulo cuida disso.
     doc["meta"] = Value::Object(Default::default());
     let corpo = pandoc::write_typst(&doc)?;

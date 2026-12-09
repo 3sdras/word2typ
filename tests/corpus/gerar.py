@@ -5,13 +5,14 @@ Os arquivos são gravados no mesmo diretório deste script.
 Requer: python-docx (pip install python-docx).
 """
 
+import io
 import struct
 import zlib
 from pathlib import Path
 
 from docx import Document
 from docx.enum.style import WD_STYLE_TYPE
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_COLOR_INDEX
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt
@@ -390,6 +391,151 @@ def gerar_legendas() -> Path:
     return destino
 
 
+def gerar_tcc_word() -> Path:
+    """TCC típico feito no Word sem estrutura: capa e seções em parágrafos comuns."""
+    doc = Document()
+    _propriedades(
+        doc,
+        "MATEMÁTICA RECREATIVA: UMA PROPOSTA DIDÁTICA",
+        "ANA MARIA DOS SANTOS",
+    )
+    _garantir_estilo_legenda(doc)
+
+    def centro(texto: str) -> None:
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.add_run(texto)
+
+    def negrito(texto: str = "") -> None:
+        p = doc.add_paragraph()
+        if texto:
+            p.add_run(texto).bold = True
+        else:
+            # parágrafo vazio, mas com marca de negrito
+            p.paragraph_format.space_after = Pt(0)
+            p.add_run("").bold = True
+
+    def figuras(paragrafo, larguras_cm) -> None:
+        for i, largura in enumerate(larguras_cm):
+            if i:
+                paragrafo.add_run(" ")
+            paragrafo.add_run().add_picture(
+                io.BytesIO(_png_bytes(200, 100)), width=Cm(largura)
+            )
+
+    # 1. Capa feita à mão
+    for texto in (
+        "UNIVERSIDADE FEDERAL DE EXEMPLO (UFE)",
+        "LICENCIATURA EM MATEMÁTICA",
+        "ANA MARIA DOS SANTOS",
+        "JOÃO PEDRO DA SILVA",
+        "MATEMÁTICA RECREATIVA: UMA PROPOSTA DIDÁTICA",
+        "CIDADE – GO",
+        "2026",
+    ):
+        centro(texto)
+
+    # 2. Folha de rosto feita à mão
+    for texto in (
+        "ANA MARIA DOS SANTOS",
+        "JOÃO PEDRO DA SILVA",
+        "MATEMÁTICA RECREATIVA: UMA PROPOSTA DIDÁTICA",
+    ):
+        centro(texto)
+    natureza = doc.add_paragraph(
+        "Trabalho de Conclusão de Curso apresentado ao curso de Licenciatura em "
+        "Matemática da Universidade Federal de Exemplo, como requisito para "
+        "obtenção do título de Licenciada em Matemática."
+    )
+    natureza.paragraph_format.left_indent = Cm(8)
+    doc.add_paragraph("Orientadora: Profa. Dra. Maria Souza")
+
+    # 3. Resumo
+    negrito("RESUMO")
+    doc.add_paragraph(
+        "Este trabalho propõe o uso de jogos para o ensino da multiplicação nos "
+        "anos iniciais, discutindo sua aplicação em sala de aula."
+    )
+    doc.add_paragraph("Palavras-chave: Jogos; Multiplicação; Lúdico.")
+
+    # 4. Dedicatória
+    negrito("DEDICATÓRIA")
+    doc.add_paragraph("Aos nossos pais, pelo apoio de sempre.")
+    for _ in range(3):
+        doc.add_paragraph()
+
+    # 5. Agradecimentos vazios
+    negrito("AGRADECIMENTOS")
+    for _ in range(4):
+        negrito()
+
+    # 6. Sumário digitado à mão
+    negrito("SUMÁRIO")
+    for linha in (
+        "1 INTRODUÇÃO ........................................ 5",
+        "2 RESULTADOS ........................................ 7",
+        "APÊNDICE A – Questionário ........................... 9",
+    ):
+        doc.add_paragraph(linha)
+
+    # 7. Introdução
+    doc.add_heading("INTRODUÇÃO", level=1)
+    doc.add_paragraph(
+        "A multiplicação costuma ser um obstáculo para muitos estudantes. Os jogos "
+        "podem tornar seu aprendizado mais leve."
+    )
+    p = doc.add_paragraph("Nesta pesquisa, aplicamos ")
+    p.add_run("jogos de tabuleiro adaptados").font.highlight_color = (
+        WD_COLOR_INDEX.YELLOW
+    )
+    p.add_run(" em duas turmas do ensino fundamental.")
+
+    # 8. Heading 2 vazio
+    doc.add_heading("", level=2)
+
+    # 9. Resultados
+    doc.add_heading("1. RESULTADOS", level=1)
+    doc.add_paragraph("Os resultados da aplicação são apresentados a seguir.")
+
+    # 10. Título de figura em Heading 3 + figura + fonte
+    h = doc.add_heading(level=3)
+    h.add_run("Gráfico 1").bold = True
+    h.add_run(" - Acertos por questão")
+    figuras(doc.add_paragraph(), [10])
+    doc.add_paragraph("Fonte: Autoria própria")
+
+    # 11. Duas figuras no mesmo parágrafo
+    doc.add_heading("Figura 1 - Jogo na turma A Figura 2 - Jogo na turma B", level=3)
+    figuras(doc.add_paragraph(), [6, 6])
+    doc.add_paragraph("Fonte: Autoria própria Fonte: Autoria própria")
+
+    # 12. Referências
+    doc.add_heading("2. REFERÊNCIAS BIBLIOGRÁFICAS", level=1)
+    doc.add_paragraph("SILVA, A. Jogos na escola. São Paulo: Ática, 2020.")
+    doc.add_paragraph("SOUZA, M. Matemática lúdica. Rio de Janeiro: LTC, 2018.")
+
+    # 13. Anexos/apêndices
+    doc.add_heading("ANEXOS/APÊNDICES", level=1)
+
+    # 14. Apêndice com tabela de uma célula
+    negrito("Apêndice A - Questionário")
+    tabela = doc.add_table(rows=1, cols=1)
+    tabela.style = "Table Grid"
+    celula = tabela.cell(0, 0)
+    celula.paragraphs[0].add_run("Escola Estadual Exemplo")
+    celula.add_paragraph("1. Quanto é 6 × 7?")
+    celula.add_paragraph("REFERÊNCIAS:")
+    celula.add_paragraph("BRASIL. BNCC. 2018.")
+
+    # 15. Anexo
+    negrito("Anexo A - Teste inicial")
+    doc.add_paragraph("Questão 1: calcule 8 × 9.")
+
+    destino = DIR / "tcc-word.docx"
+    doc.save(destino)
+    return destino
+
+
 def main() -> None:
     figura = DIR / "_figura_tmp.png"
     figura.write_bytes(_png_bytes(200, 100))
@@ -400,6 +546,7 @@ def main() -> None:
             gerar_caixas,
             gerar_sem_estilos,
             gerar_legendas,
+            gerar_tcc_word,
         ):
             destino = funcao()
             print(f"{destino.name}: {destino.stat().st_size} bytes")

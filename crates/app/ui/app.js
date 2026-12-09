@@ -28,6 +28,7 @@ const state = {
   fonte: '',
   fontes: [],
   meta: Object.fromEntries(META_CAMPOS.map((k) => [k, ''])),
+  coautores: [], // autores além do primeiro, um por campo
   auto: { titulo: false, autor: false }, // campo preenchido automaticamente pelas propriedades
   convertendo: false,
   resultado: null,
@@ -281,7 +282,20 @@ function montarMeta() {
     else if (k === 'ano') { const a = parseInt(v, 10); meta[k] = Number.isFinite(a) ? a : null; }
     else meta[k] = v;
   }
+  meta.autores = state.modo === 'abnt' ? state.coautores.map((a) => a.trim()).filter(Boolean) : [];
   return meta;
+}
+
+function renderCoautores() {
+  const caixa = $('coautores');
+  caixa.replaceChildren(...state.coautores.map((nome, i) => {
+    const input = h('input', { type: 'text', 'aria-label': `Autor(a) ${i + 2}` });
+    input.value = nome;
+    input.addEventListener('input', (e) => { state.coautores[i] = e.target.value; });
+    const remover = h('button', { type: 'button', class: 'btn btn-small', 'aria-label': `Remover autor(a) ${i + 2}` }, 'Remover');
+    remover.addEventListener('click', () => { state.coautores.splice(i, 1); renderCoautores(); });
+    return h('div', { class: 'coautor' }, input, remover);
+  }));
 }
 
 async function carregarCodigo() {
@@ -439,6 +453,13 @@ function ligarEventos() {
       if (META_PERSISTE.includes(k)) persistirMeta();
     });
   }
+
+  $('btn-add-autor').addEventListener('click', () => {
+    state.coautores.push('');
+    renderCoautores();
+    const campos = $('coautores').querySelectorAll('input');
+    campos[campos.length - 1]?.focus();
+  });
 
   $('btn-converter').addEventListener('click', () => converter());
   $('erro-fechar').addEventListener('click', () => { state.erro = null; renderErro(); });

@@ -246,3 +246,9 @@ textarea { resize: vertical; }
 .licencas { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .licencas label { font-size: 12px; font-weight: 600; color: var(--muted); }
 .licencas pre { margin: 0; max-height: 34vh; overflow: auto; padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); font: 11.5px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; }
+
+/* Coautores */
+.coautores { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.coautor { display: flex; gap: 6px; align-items: center; }
+.coautor input { flex: 1; }
+.btn-add { margin-top: 6px; align-self: flex-start; }

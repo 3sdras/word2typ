@@ -80,7 +80,7 @@ fn executar() -> anyhow::Result<()> {
             "--fonte" => fonte = valor()?,
             "--titulo" => meta.titulo = Some(valor()?),
             "--subtitulo" => meta.subtitulo = Some(valor()?),
-            "--autor" => meta.autor = Some(valor()?),
+            "--autor" => meta.autores.push(valor()?), // repetível; ";" também separa
             "--instituicao" => meta.instituicao = Some(valor()?),
             "--faculdade" => meta.faculdade = Some(valor()?),
             "--programa" => meta.programa = Some(valor()?),

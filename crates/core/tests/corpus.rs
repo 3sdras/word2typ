@@ -116,3 +116,16 @@ fn abnt_artigo() {
 fn abnt_legendas() {
     caso("abnt-legendas", "legendas.docx", abnt(TipoAbnt::Tcc));
 }
+
+/// TCC feito no Word sem estilos: resumo e dedicatória antes do primeiro
+/// título, legendas com estilo de título, figuras lado a lado, apêndices em
+/// parágrafos soltos, marca-texto e capa em CAIXA ALTA.
+#[test]
+fn abnt_tcc_word() {
+    let mut meta = Metadados::default();
+    meta.autores = vec!["ANA MARIA DOS SANTOS".into(), "JOÃO PEDRO DA SILVA".into()];
+    meta.instituicao = Some("UNIVERSIDADE FEDERAL DE EXEMPLO (UFE)".into());
+    meta.local = Some("CIDADE – GO".into());
+    meta.ano = Some(2026);
+    caso("abnt-tcc-word", "tcc-word.docx", Modo::Abnt { tipo: TipoAbnt::Tcc, meta, fonte: "Libertinus Serif".into() });
+}
