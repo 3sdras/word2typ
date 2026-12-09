@@ -1146,6 +1146,11 @@ pub fn montar(
         m.natureza = n;
         m.objetivo = o;
     }
+    if matches!(tipo, TipoAbnt::Tcc | TipoAbnt::Dissertacao | TipoAbnt::Tese | TipoAbnt::Academico) && resumo.is_none() {
+        rel.avisos.push(
+            "O Word não tem resumo: a NBR 14724 o marca como obrigatório (em relatório de estágio, \"no que couber\").".into(),
+        );
+    }
     if matches!(tipo, TipoAbnt::Tcc | TipoAbnt::Dissertacao | TipoAbnt::Tese | TipoAbnt::Academico) && m.orientador.is_none() {
         rel.avisos.push("Orientador(a) não informado: a folha de rosto sairá sem ele.".into());
     }
