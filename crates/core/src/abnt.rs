@@ -15,6 +15,8 @@ pub enum TipoAbnt {
     Projeto,
     Relatorio,
     Artigo,
+    /// Relatório de estágio, trabalho de disciplina: NBR 14724 sem folha de aprovação.
+    Academico,
 }
 
 impl TipoAbnt {
@@ -26,6 +28,7 @@ impl TipoAbnt {
             "projeto" => Self::Projeto,
             "relatorio" | "relatório" => Self::Relatorio,
             "artigo" => Self::Artigo,
+            "academico" | "acadêmico" | "estagio" | "estágio" => Self::Academico,
             _ => return None,
         })
     }
@@ -340,6 +343,10 @@ fn natureza_padrao(tipo: TipoAbnt, m: &Metadados) -> (Option<String>, Option<Str
             Some(format!("Tese apresentada{onde}")),
             Some("como requisito parcial para obtenção do título de Doutor.".into()),
         ),
+        TipoAbnt::Academico => (
+            Some(format!("Trabalho apresentado{onde}")),
+            Some("como requisito parcial para aprovação na disciplina.".into()),
+        ),
         TipoAbnt::Projeto => (
             Some(if onde.is_empty() { "Projeto de pesquisa.".into() } else { format!("Projeto de pesquisa apresentado{onde}.") }),
             None,
@@ -511,6 +518,12 @@ fn conteudo_das_celulas(t: &Value) -> Vec<Value> {
 
 #[derive(Default)]
 struct DadosDaCapa {
+    titulo: Option<String>,
+    subtitulo: Option<String>,
+    local: Option<String>,
+    instituicao: Option<String>,
+    faculdade: Option<String>,
+    programa: Option<String>,
     natureza: Option<String>,
     orientador: Option<String>,
     coorientador: Option<String>,
@@ -707,28 +720,169 @@ fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
             d.natureza = Some(t.clone());
             continue;
         }
-        for (rotulo, alvo, palavra) in [
-            ("coorientador", &mut d.coorientador, &mut d.rotulo_coorientador),
-            ("orientador", &mut d.orientador, &mut d.rotulo_orientador),
-        ] {
-            if alvo.is_none() && baixo.starts_with(rotulo) {
-                if let Some((antes, nome)) = t.split_once(':') {
-                    let nome = nome.trim();
-                    if !nome.is_empty() && nome.split_whitespace().count() <= 12 {
-                        *alvo = Some(com_titulacao_arrumada(nome));
-                        // "Orientadora:" → rótulo no feminino; "Orientador(a):" fica neutro.
-                        let a = antes.trim().to_lowercase();
-                        if a.ends_with("ora") {
-                            *palavra = Some(crate::caixa::nome(&capitalizar_primeira(antes.trim())));
+        // "Orientadora: Nome", "Professor(a) Orientador(a): Nome",
+        // "Professor(a) Supervisor(a): Nome" (vai no lugar do coorientador,
+        // com o rótulo do Word).
+        if let Some((antes, nome)) = t.split_once(':') {
+            let rot = antes.trim().to_lowercase();
+            let nome = nome.trim();
+            let curto = rot.split_whitespace().count() <= 4 && !nome.is_empty() && nome.split_whitespace().count() <= 12;
+            if curto {
+                let alvo = if rot.contains("coorientador") {
+                    Some((&mut d.coorientador, &mut d.rotulo_coorientador, false))
+                } else if rot.contains("orientador") {
+                    Some((&mut d.orientador, &mut d.rotulo_orientador, false))
+                } else if rot.contains("supervisor") && d.coorientador.is_none() {
+                    Some((&mut d.coorientador, &mut d.rotulo_coorientador, true))
+                } else {
+                    None
+                };
+                if let Some((campo, palavra, supervisor)) = alvo {
+                    if campo.is_none() {
+                        *campo = Some(com_titulacao_arrumada(nome));
+                        let ultima = rot.split_whitespace().last().unwrap_or("");
+                        if supervisor {
+                            // "Supervisora", "Supervisor(a)", "Supervisor"
+                            *palavra = Some(capitalizar_primeira(ultima));
+                        } else if ultima.ends_with("ora") {
+                            // "Orientadora:" → feminino; "Orientador(a):" fica neutro.
+                            *palavra = Some(capitalizar_primeira(ultima));
                         }
                     }
                 }
-                break;
             }
         }
     }
     d.aprovacao = achar_aprovacao(&todos);
+    instituicao_e_titulo(&todos, &mut d);
     d
+}
+
+fn eh_ano_(l: &str) -> bool {
+    l.len() == 4 && l.chars().all(|c| c.is_ascii_digit())
+}
+
+const INSTITUICOES: &[&str] = &["universidade", "centro universitário", "faculdade", "instituto federal"];
+const UNIDADES: &[&str] = &["instituto", "faculdade", "centro", "escola", "departamento", "unidade", "campus", "câmpus"];
+const CURSOS: &[&str] = &["curso", "programa", "licenciatura", "bacharelado", "mestrado", "doutorado"];
+
+/// Da capa feita à mão: instituição, unidade e curso (linhas do topo) e o
+/// título, que se repete na capa e na folha de rosto.
+fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
+    let comeca = |l: &str, ps: &[&str]| {
+        let b = l.to_lowercase();
+        ps.iter().any(|p| b.starts_with(p))
+    };
+    let mut usadas = std::collections::HashSet::new();
+    for l in linhas.iter().take(8) {
+        let l = l.trim();
+        if l.is_empty() || l.split_whitespace().count() > 14 {
+            continue;
+        }
+        if d.instituicao.is_none() && comeca(l, INSTITUICOES) {
+            d.instituicao = Some(l.to_string());
+        } else if d.instituicao.is_some() && d.faculdade.is_none() && comeca(l, UNIDADES) {
+            d.faculdade = Some(l.to_string());
+        } else if d.programa.is_none() && comeca(l, CURSOS) {
+            d.programa = Some(l.to_string());
+        } else {
+            continue;
+        }
+        usadas.insert(l.to_lowercase());
+    }
+    // Local: linha curta logo antes do ano ("Jataí – GO" / "2026").
+    for (i, l) in linhas.iter().enumerate().skip(1) {
+        if eh_ano_(l.trim()) || l.trim().eq_ignore_ascii_case("[ano]") {
+            let ant = linhas[i - 1].trim();
+            let n = ant.split_whitespace().count();
+            if (1..=4).contains(&n) && !ant.starts_with('[') && !ant.chars().any(|c| c.is_ascii_digit()) {
+                d.local = Some(ant.to_string());
+                usadas.insert(ant.to_lowercase());
+                break;
+            }
+        }
+    }
+    // Título: linha que aparece mais de uma vez (capa e folha de rosto) e não
+    // é instituição, local, ano, campo de modelo ou rótulo.
+    let eh_ano = |l: &str| l.len() == 4 && l.chars().all(|c| c.is_ascii_digit());
+    let mut cont: Vec<(String, usize, usize)> = Vec::new(); // (linha, vezes, posição)
+    for (i, l) in linhas.iter().enumerate() {
+        let l = l.trim();
+        let b = l.to_lowercase();
+        let n = l.split_whitespace().count();
+        if n < 2
+            || n > 25
+            || eh_ano(l)
+            || l.starts_with('[')
+            || l.contains(':') && !l.ends_with(':')
+            || usadas.contains(&b)
+            || comeca(l, INSTITUICOES)
+            || comeca(l, UNIDADES)
+            || comeca(l, CURSOS)
+            || (n <= 4 && (l.contains(" – ") || l.contains(" - ")))
+        {
+            continue;
+        }
+        match cont.iter_mut().find(|c| c.0.to_lowercase() == b) {
+            Some(c) => c.1 += 1,
+            None => cont.push((l.to_string(), 1, i)),
+        }
+    }
+    // Primeira linha repetida que não parece nome de pessoa; "Título:" junta
+    // a linha seguinte como subtítulo.
+    let nome_de_pessoa = |l: &str| {
+        let ws: Vec<&str> = l.split_whitespace().collect();
+        ws.len() <= 6
+            && crate::caixa::toda_maiuscula(l)
+            && ws.iter().all(|w| w.chars().all(|c| c.is_alphabetic()))
+            && !ws.iter().any(|w| w.chars().count() > 3 && ["relatório", "trabalho", "projeto", "proposta", "estudo", "ensino"].contains(&w.to_lowercase().as_str()))
+    };
+    let repetidas: Vec<&(String, usize, usize)> = cont.iter().filter(|c| c.1 >= 2).collect();
+    if let Some(c) = repetidas.iter().find(|c| !nome_de_pessoa(&c.0) || c.0.ends_with(':')) {
+        if let Some(tit) = c.0.strip_suffix(':') {
+            d.titulo = Some(tit.trim().to_string());
+            d.subtitulo = linhas.get(c.2 + 1).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        } else {
+            d.titulo = Some(c.0.clone());
+        }
+    }
+}
+
+/// Campos de modelo ainda não preenchidos: "[Nome do/a Estagiário/a]", "[Ano]".
+fn campos_de_modelo(blocks: &[Value]) -> Vec<String> {
+    let mut achados: Vec<String> = Vec::new();
+    let ignorar = ["...", "…", "s. l.", "s. n.", "s. d.", "s.l.", "s.n.", "s.d.", "s. l.: s. n."];
+    fn textos(b: &Value, out: &mut Vec<String>) {
+        match ast::tag(b) {
+            "BlockQuote" => ast::content(b).as_array().into_iter().flatten().for_each(|x| textos(x, out)),
+            "Div" => ast::content(b)[1].as_array().into_iter().flatten().for_each(|x| textos(x, out)),
+            _ => out.push(ast::block_text(b)),
+        }
+    }
+    let mut todos = Vec::new();
+    blocks.iter().for_each(|b| textos(b, &mut todos));
+    for t in &todos {
+        let mut resto = t.as_str();
+        while let Some(i) = resto.find('[') {
+            let Some(f) = resto[i..].find(']') else { break };
+            let dentro = resto[i + 1..i + f].trim();
+            let baixo = dentro.to_lowercase();
+            let numero = dentro.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | '-' | ' '));
+            if dentro.chars().count() >= 2
+                && dentro.chars().count() <= 80
+                && !numero
+                && !ignorar.contains(&baixo.as_str())
+                && dentro.chars().any(|c| c.is_alphabetic())
+            {
+                let x = format!("[{dentro}]");
+                if !achados.contains(&x) {
+                    achados.push(x);
+                }
+            }
+            resto = &resto[i + f + 1..];
+        }
+    }
+    achados
 }
 
 fn capitalizar_primeira(s: &str) -> String {
@@ -838,6 +992,13 @@ pub fn montar(
     versao_abntyp: &str,
 ) -> (Vec<Value>, RelatorioAbnt) {
     let mut rel = RelatorioAbnt::default();
+    let modelo = campos_de_modelo(&blocks);
+    if !modelo.is_empty() {
+        rel.avisos.push(format!(
+            "O Word ainda tem campos de modelo a preencher, que vão aparecer no PDF: {}.",
+            modelo.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+        ));
+    }
     let blocks = limpar(desembrulhar(blocks), &mut rel);
     let blocks = promover_marcos(blocks);
 
@@ -956,11 +1117,17 @@ pub fn montar(
     let mut meta = meta.clone();
     let mut aproveitados = Vec::new();
     for (campo, valor, nome) in [
+        (&mut meta.titulo, da_capa.titulo, "título"),
+        (&mut meta.subtitulo, da_capa.subtitulo, "subtítulo"),
+        (&mut meta.instituicao, da_capa.instituicao, "instituição"),
+        (&mut meta.local, da_capa.local, "local"),
+        (&mut meta.faculdade, da_capa.faculdade, "faculdade/instituto"),
+        (&mut meta.programa, da_capa.programa, "curso/programa"),
         (&mut meta.natureza, da_capa.natureza, "natureza"),
         (&mut meta.orientador, da_capa.orientador, "orientador"),
         (&mut meta.coorientador, da_capa.coorientador, "coorientador"),
         (&mut meta.rotulo_orientador, da_capa.rotulo_orientador, "palavra Orientador/Orientadora"),
-        (&mut meta.rotulo_coorientador, da_capa.rotulo_coorientador, "palavra Coorientador/Coorientadora"),
+        (&mut meta.rotulo_coorientador, da_capa.rotulo_coorientador, "rótulo do coorientador/supervisor"),
     ] {
         if campo.as_ref().map_or(true, |x| x.trim().is_empty()) && valor.is_some() {
             *campo = valor;
@@ -978,6 +1145,9 @@ pub fn montar(
         let (n, o) = natureza_padrao(tipo, &m);
         m.natureza = n;
         m.objetivo = o;
+    }
+    if matches!(tipo, TipoAbnt::Tcc | TipoAbnt::Dissertacao | TipoAbnt::Tese | TipoAbnt::Academico) && m.orientador.is_none() {
+        rel.avisos.push("Orientador(a) não informado: a folha de rosto sairá sem ele.".into());
     }
     for (campo, valor) in [
         ("título", &m.titulo),
@@ -1003,7 +1173,7 @@ pub fn montar(
     let opt = |k: &str, v: &Option<String>| v.as_ref().map(|v| format!("  {k}: {},\n", s(v))).unwrap_or_default();
 
     match tipo {
-        TipoAbnt::Tcc | TipoAbnt::Dissertacao | TipoAbnt::Tese => {
+        TipoAbnt::Tcc | TipoAbnt::Dissertacao | TipoAbnt::Tese | TipoAbnt::Academico => {
             let mut d = String::from("#show: dados.with(\n");
             d += &opt("titulo", &m.titulo);
             d += &opt("subtitulo", &m.subtitulo);
@@ -1030,9 +1200,12 @@ pub fn montar(
             let frente_verso = if tipo == TipoAbnt::Tese { ", frente-verso: true" } else { "" };
             doc.push(raw_typst(format!("#show: normas-abnt.with(fonte: {}{frente_verso})", s(fonte))));
             doc.push(raw_typst("#capa()\n#folha-rosto()"));
-            // NBR 14724 (4.2.1.3): a folha de aprovação é obrigatória. Usa a
-            // banca do Word quando houver; senão, gera uma com espaços em branco.
-            doc.push(raw_typst(folha_aprovacao(aprovacao, m.orientador.as_deref(), m.rotulo_orientador.as_deref(), &mut rel)));
+            // NBR 14724 (4.2.1.3): a folha de aprovação é obrigatória em TCC,
+            // dissertação e tese. Usa a banca do Word quando houver; senão, gera
+            // uma com espaços em branco. Relatório de estágio não tem banca.
+            if tipo != TipoAbnt::Academico || aprovacao.is_some() {
+                doc.push(raw_typst(folha_aprovacao(aprovacao, m.orientador.as_deref(), m.rotulo_orientador.as_deref(), &mut rel)));
+            }
             if let Some(c) = dedicatoria {
                 envolver(&mut doc, "#dedicatoria[", c);
             }
@@ -1219,6 +1392,24 @@ mod tests {
         assert_eq!(sem_numeracao("3 - Resultados").1, "Resultados");
         assert_eq!(sem_numeracao("Introdução").1, "Introdução");
         assert_eq!(sem_numeracao("CAPÍTULO 2 – Revisão").1, "Revisão");
+    }
+
+    #[test]
+    fn capa_de_relatorio_de_estagio() {
+        let p = |s: &str| ast::para(s.split(' ').flat_map(|w| [serde_json::json!({"t":"Str","c":w}), serde_json::json!({"t":"Space"})]).collect());
+        let blocos: Vec<Value> = [
+            "UNIVERSIDADE FEDERAL DE JATAÍ", "INSTITUTO DE CIÊNCIAS EXATAS E TECNOLÓGICAS", "CURSO DE LICENCIATURA EM MATEMÁTICA",
+            "Relatório Detalhado de Estágio", "Maria Souza", "Jataí – GO", "2026",
+            "Relatório Detalhado de Estágio", "Maria Souza",
+            "Professor(a) Orientador(a): Prof. Dr. João Silva", "Professora Supervisora: Ana Lima", "Jataí – GO", "2026",
+        ].iter().map(|s| p(s)).collect();
+        let d = dados_da_capa(&blocos);
+        assert_eq!(d.titulo.as_deref(), Some("Relatório Detalhado de Estágio"));
+        assert_eq!(d.programa.as_deref(), Some("CURSO DE LICENCIATURA EM MATEMÁTICA"));
+        assert_eq!(d.local.as_deref(), Some("Jataí – GO"));
+        assert_eq!(d.orientador.as_deref(), Some("Prof. Dr. João Silva"));
+        assert_eq!(d.coorientador.as_deref(), Some("Ana Lima"));
+        assert_eq!(d.rotulo_coorientador.as_deref(), Some("Supervisora"));
     }
 
     #[test]

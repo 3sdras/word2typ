@@ -20,7 +20,7 @@ modo ferrmat:
   --caixas conservador|equilibrado|generoso   (padrão: equilibrado)
 
 modo abnt:
-  --tipo tcc|dissertacao|tese|projeto|relatorio|artigo   (padrão: tcc)
+  --tipo tcc|dissertacao|tese|academico|projeto|relatorio|artigo   (padrão: tcc)
   --fonte <nome>             fonte instalada (padrão: Times New Roman)
   --titulo, --subtitulo, --autor, --instituicao, --faculdade, --programa,
   --local, --ano, --orientador, --coorientador, --natureza, --objetivo

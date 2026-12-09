@@ -6,6 +6,7 @@
   autor: "Ana Maria dos Santos
 João Pedro da Silva",
   instituicao: "Universidade Federal de Exemplo (UFE)",
+  programa: "Licenciatura em Matemática",
   local: "Cidade – GO",
   ano: 2026,
   natureza: "Trabalho de Conclusão de Curso apresentado ao curso de Licenciatura em Matemática da Universidade Federal de Exemplo, como requisito para obtenção do título de Licenciada em Matemática.",

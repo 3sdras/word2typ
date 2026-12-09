@@ -94,7 +94,8 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     let blocos = comum::legendas(blocos);
     let props = docx::propriedades(&entrada);
     let titulo_docx = meta_texto(&doc["meta"], "title").or(props.titulo);
-    let autor_docx = meta_texto(&doc["meta"], "author").or(props.autor);
+    // Autor de uma palavra só ("ICET", "Usuário") é quem criou o modelo, não o autor.
+    let autor_docx = meta_texto(&doc["meta"], "author").or(props.autor).filter(|a| a.split_whitespace().count() >= 2);
 
     let mut sugestoes = Vec::new();
     let (preambulo, novos_blocos) = match &op.modo {

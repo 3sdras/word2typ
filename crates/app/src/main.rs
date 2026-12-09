@@ -34,7 +34,7 @@ struct Pedido {
     /// id da sugestão → aceitar/recusar.
     #[serde(default)]
     escolhas: HashMap<usize, bool>,
-    /// "tcc" | "dissertacao" | "tese" | "projeto" | "relatorio" | "artigo".
+    /// "tcc" | "dissertacao" | "tese" | "academico" | "projeto" | "relatorio" | "artigo".
     tipo: Option<String>,
     fonte: Option<String>,
     #[serde(default)]
