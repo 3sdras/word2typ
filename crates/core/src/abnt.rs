@@ -185,6 +185,61 @@ fn tem_imagem(b: &Value) -> bool {
     ast::para_inlines(b).map_or(false, |inl| inl.iter().any(|i| ast::tag(i) == "Image"))
 }
 
+fn alinhamento(a: &Value) -> &'static str {
+    match ast::tag(a) {
+        "AlignLeft" => "left",
+        "AlignRight" => "right",
+        "AlignCenter" => "center",
+        _ => "auto",
+    }
+}
+
+/// Reescreve uma tabela do pandoc com o `tabela()` do abntyp, que desenha os
+/// traços do padrão IBGE (sem bordas laterais) e repete o cabeçalho.
+/// A primeira linha (o cabeçalho do Word, ou a primeira do corpo) é o cabeçalho.
+fn tabela_ibge(t: &Value) -> Vec<Value> {
+    let c = ast::content(t);
+    // [attr, caption, colspecs, head, bodies, foot]
+    let colspecs = c[2].as_array().cloned().unwrap_or_default();
+    let ncols = colspecs.len().max(1);
+    let aligns: Vec<&str> = colspecs.iter().map(|cs| alinhamento(&cs[0])).collect();
+
+    let mut linhas: Vec<Value> = Vec::new();
+    linhas.extend(c[3][1].as_array().cloned().unwrap_or_default());
+    for body in c[4].as_array().into_iter().flatten() {
+        linhas.extend(body[2].as_array().cloned().unwrap_or_default());
+        linhas.extend(body[3].as_array().cloned().unwrap_or_default());
+    }
+    linhas.extend(c[5][1].as_array().cloned().unwrap_or_default());
+
+    let mut out = Vec::new();
+    // O recuo de primeira linha do texto ABNT não vale dentro das células.
+    let mut abre = format!("#[\n#set par(first-line-indent: 0pt)\n#tabela(\n  columns: {ncols},");
+    if aligns.iter().any(|a| *a != "auto") {
+        abre.push_str(&format!("\n  align: ({},),", aligns.join(", ")));
+    }
+    out.push(raw_typst(abre));
+    for linha in &linhas {
+        for cell in linha[1].as_array().into_iter().flatten() {
+            // Cell: [attr, align, rowspan, colspan, blocks]
+            let rs = cell[2].as_u64().unwrap_or(1);
+            let cs = cell[3].as_u64().unwrap_or(1);
+            let abre_celula = if rs > 1 || cs > 1 {
+                format!("  table.cell(rowspan: {rs}, colspan: {cs})[")
+            } else {
+                "  [".to_string()
+            };
+            out.push(raw_typst(abre_celula));
+            out.extend(cell[4].as_array().cloned().unwrap_or_default());
+            out.push(raw_typst("  ],"));
+        }
+    }
+    out.push(raw_typst(FIM_TABELA));
+    out
+}
+
+const FIM_TABELA: &str = ")\n] // fim da tabela";
+
 /// Regras dentro do texto: títulos sem numeração manual, citações longas e
 /// linhas "Fonte:" abaixo de figuras e tabelas.
 fn corpo(blocks: Vec<Value>) -> Vec<Value> {
@@ -195,6 +250,7 @@ fn corpo(blocks: Vec<Value>) -> Vec<Value> {
                 let (n, limpo) = sem_numeracao(&ast::block_text(&b));
                 out.push(if n > 0 { renomear_titulo(&b, &limpo) } else { b });
             }
+            "Table" => out.extend(tabela_ibge(&b)),
             "BlockQuote" => {
                 out.push(raw_typst("#citacao-longa["));
                 out.extend(corpo(ast::content(&b).as_array().cloned().unwrap_or_default()));
@@ -205,7 +261,8 @@ fn corpo(blocks: Vec<Value>) -> Vec<Value> {
                 let anterior_e_ilustracao = out.last().map_or(false, |p| {
                     matches!(ast::tag(p), "Figure" | "Table")
                         || tem_imagem(p)
-                        || (ast::tag(p) == "RawBlock" && ast::content(p)[1].as_str() == Some(crate::comum::FIM_FIGURA))
+                        || (ast::tag(p) == "RawBlock"
+                            && matches!(ast::content(p)[1].as_str(), Some(crate::comum::FIM_FIGURA) | Some(FIM_TABELA)))
                 });
                 if anterior_e_ilustracao && texto.trim_start().to_lowercase().starts_with("fonte:") {
                     let resto = ast::strip_leading_words(ast::para_inlines(&b).unwrap(), 1);

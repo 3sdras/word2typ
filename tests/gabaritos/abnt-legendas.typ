@@ -30,18 +30,30 @@ Elaborado pelo autor (2026).
 A tabela a seguir resume as notas registradas.
 
 #figure(kind: table, caption: [Notas da turma])[
-#align(center)[#table(
+#[
+#set par(first-line-indent: 0pt)
+#tabela(
   columns: 2,
-  align: (col, row) => (auto,auto,).at(col),
-  inset: 6pt,
-  [Estudante], [Nota],
-  [Ana],
-  [8,5],
-  [Bruno],
-  [7,0],
+  [
+Estudante
+  ],
+  [
+Nota
+  ],
+  [
+Ana
+  ],
+  [
+8,5
+  ],
+  [
+Bruno
+  ],
+  [
+7,0
+  ],
 )
-]
-
+] // fim da tabela
 ] // fim da figura
 #fonte[
 Dados da pesquisa (2026).

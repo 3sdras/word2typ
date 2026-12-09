@@ -32,6 +32,7 @@ A saída fica em `<nome>-typst/`: `documento.typ`, `documento.pdf` e `midia/` (i
 - Seções reconhecidas pelo título: **Resumo**, **Abstract** (com "Palavras-chave:" / "Keywords:"), **Agradecimentos**, **Dedicatória**, **Referências**, **Apêndice A – ...**, **Anexo A – ...**. Sumário e listas são descartados.
 - Numeração manual dos títulos ("1.2 Método") é removida; o abntyp numera sozinho.
 - Citação recuada vira `citacao-longa`; "Fonte: ..." logo abaixo de figura ou tabela vira `fonte[...]`.
+- Tabelas usam o `tabela()` do abntyp: traços do padrão IBGE, sem bordas laterais, cabeçalho repetido e "(continua)" quando a tabela passa de página.
 
 ### Regras dos dois modos
 
