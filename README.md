@@ -51,11 +51,12 @@ A saída fica em `<nome>-typst/`: `documento.typ`, `documento.pdf` e `midia/` (i
 - Tudo antes do primeiro título de nível 1 (capa e folha de rosto feitas à mão) é descartado: o abntyp gera os seus.
 - Seções reconhecidas pelo título: **Resumo**, **Abstract**, **Resumen**/**Résumé** (com "Palavras-chave:" / "Keywords:"), **Agradecimentos**, **Dedicatória**, **Epígrafe**, **Referências**, **Apêndice A – ...**, **Anexo A – ...**. Sumário, índice e folha de aprovação feitos à mão são descartados; listas de ilustrações, tabelas e quadros são refeitas pelo abntyp, e listas de siglas e símbolos têm os itens aproveitados.
 - Resumo com vários parágrafos é juntado em um só (NBR 6028); a referência do trabalho no topo do resumo vai para o campo próprio. "Resumo: texto..." na mesma linha e "Palavras-chave:" no fim do parágrafo do resumo também são reconhecidos.
-- Artigo: o título em inglês logo abaixo do título (ou antes do "Abstract:") vai para `titulo-en`.
+- Artigo: o título em inglês logo abaixo do título (ou antes do "Abstract:") vai para `titulo-en`; a linha "DOI: ..." vai para `doi`; os nomes abaixo do título viram os autores, com a filiação da nota de rodapé (sem eles, vale o autor das propriedades do Word).
 - Word sem estilos de título: linhas numeradas em maiúsculas ou negrito ("1 INTRODUÇÃO", "2.1 Método") e estilos próprios ("Seção Primária", "Título 2") viram títulos do nível da numeração.
 - Numeração manual dos títulos ("1.2 Método") é removida; o abntyp numera sozinho.
 - Citação recuada vira `citacao-longa`; "Fonte: ..." logo abaixo de figura ou tabela vira `fonte[...]` e "Nota: ..." vira `nota-figura[...]`; tabela legendada como "Quadro" vira `quadro()`; equação seguida de "(1)", mesmo digitada como texto comum, é destacada e numerada.
 - Imagens EMF/WMF/TIFF, que o Typst não lê, viram um aviso no lugar da figura.
+- Sequências longas sem espaço (endereços da web, "xxxxxxxx") ganham pontos de quebra invisíveis para não passar da margem.
 - Tabelas usam o `tabela()` do abntyp: traços do padrão IBGE, sem bordas laterais, cabeçalho repetido e "(continua)" quando a tabela passa de página.
 
 ### Regras dos dois modos

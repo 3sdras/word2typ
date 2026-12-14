@@ -170,10 +170,7 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
             let versao = compile::versao_embutida("abntyp").context("abntyp não está embutido")?;
             let mut m = meta.clone();
             m.titulo = m.titulo.or(titulo_docx);
-            if m.autores.is_empty() {
-                m.autor = m.autor.or(autor_docx);
-            }
-            let (b, rel) = abnt::montar(blocos, *tipo, &m, fonte, &versao);
+            let (b, rel) = abnt::montar(blocos, *tipo, &m, fonte, &versao, autor_docx);
             avisos.extend(rel.avisos);
             if let Some(bib) = rel.bib {
                 std::fs::write(pasta.join("referencias.bib"), bib)?;
@@ -182,6 +179,7 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
         }
     };
     doc["blocks"] = Value::Array(comum::sem_links_quebrados(novos_blocos));
+    comum::quebrar_palavras_longas(&mut doc["blocks"]);
     // O pandoc não precisa repetir título/autor: o preâmbulo cuida disso.
     doc["meta"] = Value::Object(Default::default());
     let corpo = pandoc::write_typst(&doc)?;

@@ -405,10 +405,79 @@ mod tests {
     use super::*;
 
     #[test]
+    fn palavra_longa_ganha_ponto_de_quebra() {
+        let mut v = json!([{"t": "Str", "c": "x".repeat(40)}, {"t": "Str", "c": "curta"}]);
+        quebrar_palavras_longas(&mut v);
+        assert_eq!(v[0]["c"].as_str().unwrap().matches('\u{200b}').count(), 2);
+        assert_eq!(v[1]["c"], "curta");
+    }
+
+    #[test]
     fn tira_rotulo_da_legenda() {
         assert_eq!(sem_rotulo("Figura 1 – Gráfico de exemplo"), "Gráfico de exemplo");
         assert_eq!(sem_rotulo("Tabela 2: Notas"), "Notas");
         assert_eq!(sem_rotulo("Gráfico de pizza"), "Gráfico de pizza");
+    }
+}
+
+/// Sequência longa sem espaço ("xxxxxxxxxxxx...", endereço da web) não tem
+/// onde quebrar e passa da margem no Typst: ganha espaços de largura zero
+/// depois de "/", ".", "_" etc., e a cada 15 caracteres se ainda for longa.
+pub fn quebrar_palavras_longas(v: &mut Value) {
+    const LONGA: usize = 30;
+    fn quebrar(p: &str) -> String {
+        if p.chars().count() < LONGA {
+            return p.to_string();
+        }
+        let n = p.chars().count();
+        let mut com_pontos = String::new();
+        for (i, c) in p.chars().enumerate() {
+            com_pontos.push(c);
+            if "/._?&=@:\\".contains(c) && i + 1 < n {
+                com_pontos.push('\u{200b}');
+            }
+        }
+        let mut out = String::new();
+        let mut corrido = 0;
+        for c in com_pontos.chars() {
+            if c == '\u{200b}' || c == '-' {
+                corrido = 0;
+            } else if corrido == 15 {
+                out.push('\u{200b}');
+                corrido = 0;
+            }
+            out.push(c);
+            if c != '\u{200b}' && c != '-' {
+                corrido += 1;
+            }
+        }
+        out
+    }
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(quebrar_palavras_longas),
+        Value::Object(o) => match o.get("t").and_then(|t| t.as_str()) {
+            Some("Str") => {
+                if let Some(t) = o.get("c").and_then(|c| c.as_str()) {
+                    if t.chars().count() >= LONGA {
+                        let novo = t.split(' ').map(quebrar).collect::<Vec<_>>().join(" ");
+                        o.insert("c".into(), Value::String(novo));
+                    }
+                }
+            }
+            // Código, fórmulas e Typst cru ficam como estão.
+            Some("Code" | "CodeBlock" | "Math" | "RawInline" | "RawBlock") => {}
+            Some("Link" | "Image") => {
+                if let Some(Value::Array(c)) = o.get_mut("c") {
+                    c.iter_mut().take(2).for_each(quebrar_palavras_longas);
+                }
+            }
+            _ => {
+                if let Some(c) = o.get_mut("c") {
+                    quebrar_palavras_longas(c);
+                }
+            }
+        },
+        _ => {}
     }
 }
 

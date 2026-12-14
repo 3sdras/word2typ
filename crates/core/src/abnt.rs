@@ -950,6 +950,9 @@ struct DadosDaCapa {
     aprovacao: Option<Aprovacao>,
     titulo_artigo: Option<String>,
     titulo_en: Option<String>,
+    doi: Option<String>,
+    /// Artigo: autores escritos abaixo do título, com a filiação da nota.
+    autores_artigo: Vec<(String, Option<String>)>,
     submissao: Option<String>,
     aceite: Option<String>,
 }
@@ -1202,6 +1205,14 @@ fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
         d.titulo_artigo = blocos.iter().find_map(|b| curto(b, true)).or_else(|| blocos.iter().find_map(|b| curto(b, false)));
     }
     d.titulo_en = titulo_em_ingles(blocos, d.titulo.as_deref().or(d.titulo_artigo.as_deref()));
+    d.autores_artigo =
+        autores_do_artigo(blocos, &[d.titulo.as_deref(), d.titulo_artigo.as_deref(), d.titulo_en.as_deref(), d.local.as_deref()]);
+    // NBR 6022: DOI do artigo.
+    d.doi = todos.iter().find_map(|t| {
+        let (rot, resto) = t.split_once(':')?;
+        let r = resto.trim();
+        (rot.trim().eq_ignore_ascii_case("doi") && r.contains("10.") && !r.contains(' ')).then(|| r.to_string())
+    });
     // Artigo (NBR 6022): datas de submissão e de aprovação.
     for t in &todos {
         let baixo = t.to_lowercase();
@@ -1238,6 +1249,83 @@ fn titulo_em_ingles(blocos: &[Value], titulo: Option<&str>) -> Option<String> {
     let titulo = norm(titulo?);
     let i = blocos.iter().position(|b| !titulo.is_empty() && norm(&ast::block_text(b)).starts_with(&titulo))?;
     parece_titulo_en(blocos[i + 1..].iter().find(|b| !ast::block_text(b).trim().is_empty())?)
+}
+
+/// Artigo: parágrafos com nome de pessoa ("Maria da Silva¹", "Ana Souza,
+/// João Lima") abaixo do título. A filiação vem da nota de rodapé do nome ou
+/// do parágrafo seguinte, se ele citar a instituição.
+fn autores_do_artigo(blocos: &[Value], titulos: &[Option<&str>]) -> Vec<(String, Option<String>)> {
+    let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let titulos: Vec<String> = titulos.iter().flatten().map(|t| norm(t)).collect();
+    let e_titulo = |t: &str| titulos.iter().any(|x| !x.is_empty() && norm(t).starts_with(x.as_str()));
+    let inicio = blocos.iter().position(|b| e_titulo(&ast::block_text(b))).map_or(0, |i| i + 1);
+    let instituicao = |t: &str| {
+        let b = t.to_lowercase();
+        ["universidade", "instituto", "faculdade", "departamento", "programa", "centro", "escola", "university", "college"]
+            .iter()
+            .any(|k| b.contains(k))
+    };
+    let e_nome = |t: &str| {
+        let t = t.trim().trim_end_matches(|c: char| c.is_ascii_digit() || "*¹²³⁴⁵⁶⁷⁸⁹⁰†‡ ".contains(c));
+        let ws: Vec<&str> = t.split_whitespace().collect();
+        (2..=7).contains(&ws.len())
+            && !instituicao(t)
+            && !t.contains([':', '@', '/', '(', '['])
+            && ws.iter().all(|w| {
+                matches!(*w, "da" | "de" | "do" | "das" | "dos" | "e" | "di" | "van" | "von" | "del")
+                    || w.chars().next().is_some_and(|c| c.is_uppercase())
+            })
+            && ws.iter().all(|w| !w.contains('.') || w.chars().count() <= 3)
+            && ws.iter().any(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 3)
+            && t.chars().any(|c| c.is_lowercase())
+            && !t.chars().any(|c| c.is_ascii_digit())
+    };
+    let mut out: Vec<(String, Option<String>)> = Vec::new();
+    let mut i = inicio;
+    while i < blocos.len() && i < inicio + 12 {
+        let b = &blocos[i];
+        i += 1;
+        let Some(inl) = ast::para_inlines(b) else { continue };
+        let t = ast::block_text(b).split_whitespace().collect::<Vec<_>>().join(" ");
+        if t.is_empty() || e_titulo(&t) {
+            continue;
+        }
+        let pedacos: Vec<&str> = t.split([';', ',']).map(str::trim).filter(|x| !x.is_empty()).collect();
+        // "Belo Horizonte" seguido de "2026" é o local da capa.
+        let antes_do_ano = blocos.get(i).is_some_and(|p| eh_ano_(ast::block_text(p).trim()));
+        if pedacos.is_empty() || antes_do_ano || !pedacos.iter().all(|x| e_nome(x)) {
+            continue;
+        }
+        // Uma nota por nome, na ordem; com um nome só, a primeira nota.
+        let notas: Vec<String> = inl
+            .iter()
+            .filter(|x| ast::tag(x) == "Note")
+            .map(|x| ast::content(x).as_array().into_iter().flatten().map(ast::block_text).collect::<Vec<_>>().join(" "))
+            .map(|x| x.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect();
+        let mut afil: Option<String> = None;
+        if notas.len() == pedacos.len() || (pedacos.len() == 1 && !notas.is_empty()) {
+            for (p, n) in pedacos.iter().zip(&notas) {
+                let nome = p.trim_end_matches(|c: char| c.is_ascii_digit() || "*¹²³⁴⁵⁶⁷⁸⁹⁰†‡ ".contains(c)).to_string();
+                out.push((nome, (!n.is_empty()).then(|| n.clone())));
+            }
+            continue;
+        }
+        if notas.is_empty() {
+            if let Some(prox) = blocos.get(i) {
+                let pt = ast::block_text(prox).split_whitespace().collect::<Vec<_>>().join(" ");
+                if instituicao(&pt) && pt.split_whitespace().count() <= 30 {
+                    afil = Some(pt);
+                    i += 1;
+                }
+            }
+        }
+        for p in pedacos {
+            let nome = p.trim_end_matches(|c: char| c.is_ascii_digit() || "*¹²³⁴⁵⁶⁷⁸⁹⁰†‡ ".contains(c)).to_string();
+            out.push((nome, afil.clone()));
+        }
+    }
+    out
 }
 
 fn parece_titulo_en(b: &Value) -> Option<String> {
@@ -1506,6 +1594,7 @@ pub fn montar(
     meta: &Metadados,
     fonte: &str,
     versao_abntyp: &str,
+    autor_arquivo: Option<String>,
 ) -> (Vec<Value>, RelatorioAbnt) {
     let mut rel = RelatorioAbnt::default();
     let modelo = campos_de_modelo(&blocks);
@@ -1756,6 +1845,16 @@ pub fn montar(
     }
     let mut meta = meta.clone();
     let mut aproveitados = Vec::new();
+    // Autor: o informado; no artigo, os nomes abaixo do título; senão, o das
+    // propriedades do arquivo Word (muitas vezes, quem fez o modelo).
+    if meta.autor.is_none() && meta.autores.is_empty() {
+        if tipo == TipoAbnt::Artigo && !da_capa.autores_artigo.is_empty() {
+            meta.autores = da_capa.autores_artigo.iter().map(|a| a.0.clone()).collect();
+            aproveitados.push("autores");
+        } else {
+            meta.autor = autor_arquivo;
+        }
+    }
     for (campo, valor, nome) in [
         (&mut meta.titulo, da_capa.titulo, "título"),
         (&mut meta.subtitulo, da_capa.subtitulo, "subtítulo"),
@@ -1937,9 +2036,13 @@ pub fn montar(
             d += &opt("titulo", &m.titulo);
             d += &opt("subtitulo", &m.subtitulo);
             d += &opt("titulo-en", &da_capa.titulo_en);
+            d += &opt("doi", &da_capa.doi);
             if !autores.is_empty() {
-                let afil = s(m.instituicao.as_deref().unwrap_or(""));
-                let l: Vec<String> = autores.iter().map(|a| format!("(name: {}, affiliation: {afil})", s(a))).collect();
+                let geral = m.instituicao.clone().unwrap_or_default();
+                let afil = |a: &str| {
+                    da_capa.autores_artigo.iter().find(|x| x.0.to_lowercase() == a.to_lowercase()).and_then(|x| x.1.clone()).unwrap_or_else(|| geral.clone())
+                };
+                let l: Vec<String> = autores.iter().map(|a| format!("(name: {}, affiliation: {})", s(a), s(&afil(a)))).collect();
                 d += &format!("  autores: ({},),\n", l.join(", "));
             }
             if !rel.palavras_chave.is_empty() {
