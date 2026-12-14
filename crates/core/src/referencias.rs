@@ -390,6 +390,21 @@ const SUBORDINADOS: &[&str] = &[
     "prefeitura", "governo", "procuradoria", "universidade", "faculdade", "escola",
 ];
 
+/// "BRASIL, Ministério da Educação, Secretaria X. **Título**": os níveis da
+/// hierarquia se separam por ponto (NBR 6023 8.1.2).
+fn hierarquia_com_pontos(t: &str) -> String {
+    let Some(v) = t.find(", ") else { return t.to_string() };
+    let entidade = &t[..v];
+    let resto = &t[v + 2..];
+    let r = resto.to_lowercase();
+    if !caixa::toda_maiuscula(entidade) || entidade.contains('.') || !SUBORDINADOS.iter().any(|s| r.starts_with(s)) {
+        return t.to_string();
+    }
+    // Até o fim da hierarquia: o primeiro ". " ou o título em negrito.
+    let fim = [resto.find(". "), resto.find(NI)].into_iter().flatten().min().unwrap_or(resto.len());
+    format!("{entidade}. {}{}", resto[..fim].replace(", ", ". "), &resto[fim..])
+}
+
 /// Separa a autoria do resto. Devolve (autores, et al., resto).
 fn separar_autoria(t: &str) -> Option<(Vec<Autor>, bool, String)> {
     // 1. A autoria vai até o negrito ("ONUCHIC, L. De La R. **Título**").
@@ -449,13 +464,10 @@ fn analisar(b: &Bruta) -> Option<Analisada> {
     }
     let t = limpar(&t);
     let t = t.trim_end_matches(['.', ',', ' ']).to_string() + ".";
+    let t = hierarquia_com_pontos(&t);
 
     // --- autoria ---
-    let (autores, et_al, resto) = separar_autoria(&t)?;
-    // O Typst não imprime "et al." vindo do .bib (vira "; ET AL."): fica manual.
-    if et_al {
-        return None;
-    }
+    let (autores, et_al, mut resto) = separar_autoria(&t)?;
     let mut nomes = Vec::new();
     for au in &autores {
         match au {
@@ -473,17 +485,29 @@ fn analisar(b: &Bruta) -> Option<Analisada> {
                 }
             }
             Autor::Entidade(e) => {
-                // "BRASIL. Ministério da Educação": o CSL poria tudo em
-                // maiúsculas; a hierarquia fica como texto.
+                // "BRASIL. Ministério da Educação. **Título**": a hierarquia
+                // vai em `organization` (CSL authority), que o abntyp escreve
+                // depois do autor sem pôr em maiúsculas (NBR 6023 8.1.2).
                 let r = resto.to_lowercase();
                 if SUBORDINADOS.iter().any(|s| r.starts_with(s) || r.starts_with(&format!("{NI}{s}"))) {
-                    return None;
+                    let b = resto.find(NI).filter(|&b| b > 0)?;
+                    let hierarquia = resto[..b].trim().trim_end_matches('.').trim().to_string();
+                    if hierarquia.is_empty() || hierarquia.contains(NF) {
+                        return None;
+                    }
+                    a.campo("organization", hierarquia);
+                    resto = resto[b..].to_string();
                 }
                 let nome = caixa::nome(e);
                 a.sobrenomes.push(dobrar(&nome));
                 nomes.push(format!("{{{nome}}}"));
             }
         }
+    }
+    // "et al." vai como "and others": o abntyp escreve "et al." (NBR 6023 8.1.1.2).
+    a.et_al = et_al;
+    if et_al {
+        nomes.push("others".into());
     }
     a.autores_bib = nomes.join(" and ");
 
@@ -675,8 +699,14 @@ fn artigo(a: &mut Analisada, titulo: &str, resto: &str) -> bool {
             let Some(m) = mes_numero(m.as_str()) else { return false };
             a.campo("date", format!("{ano}-{m:02}-{:02}", d.as_str().parse::<u32>().unwrap_or(1)));
         }
-        // Intervalo de meses ("jan./jun."): o CSL só imprime um mês; fica manual.
-        (None, Some(_), Some(_)) => return false,
+        // Intervalo de meses ("jan./jun."): o hayagriva guarda uma data só;
+        // o mês final vai no `note`, que o abntyp junta à data (NBR 6023 8.11.3).
+        (None, Some(m1), Some(m2)) => {
+            let (Some(m1), Some(n2)) = (mes_numero(m1.as_str()), mes_numero(m2.as_str())) else { return false };
+            const ABREV: [&str; 12] = ["jan.", "fev.", "mar.", "abr.", "maio", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."];
+            a.campo("date", format!("{ano}-{m1:02}"));
+            a.campo("note", format!("mês final: {}", ABREV[n2 as usize - 1]));
+        }
         (None, Some(m), None) => {
             let Some(m) = mes_numero(m.as_str()) else { return false };
             a.campo("month", m.to_string());
@@ -1139,8 +1169,21 @@ mod tests {
     }
 
     #[test]
-    fn hierarquia_fica_manual() {
-        assert!(analisar(&br("BRASIL. Ministério da Educação. **[Base Nacional Comum Curricular]**. Brasília: MEC, 2018.")).is_none());
+    fn hierarquia_vai_em_organization() {
+        let a = analisar(&br("BRASIL. Ministério da Educação. **[Base Nacional Comum Curricular]**. Brasília: MEC, 2018.")).unwrap();
+        assert!(a.campos.contains(&("organization", "Ministério da Educação".into())));
+        assert!(a.campos.contains(&("title", "Base Nacional Comum Curricular".into())));
+        let b = analisar(&br("BRASIL, Ministério da Educação, Secretaria de Educação Básica. **[PCN]**. Brasília: MEC, 1999.")).unwrap();
+        assert!(b.campos.contains(&("organization", "Ministério da Educação. Secretaria de Educação Básica".into())));
+    }
+
+    #[test]
+    fn et_al_e_intervalo_de_meses() {
+        let a = analisar(&br("SILVA, J. et al. **[Livro]**. Rio de Janeiro: X, 2001.")).unwrap();
+        assert!(a.autores_bib.ends_with(" and others"));
+        let b = analisar(&br("SOUZA, A. O raciocínio de estudantes. **[Revista]**, São Paulo, v. 2, n. 1, p. 1-9, jan./abr. 2014.")).unwrap();
+        assert!(b.campos.contains(&("date", "2014-01".into())));
+        assert!(b.campos.contains(&("note", "mês final: abr.".into())));
     }
 
     #[test]

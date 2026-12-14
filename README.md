@@ -55,7 +55,7 @@ A saída fica em `<nome>-typst/`: `documento.typ`, `documento.pdf` e `midia/` (i
 - Word sem estilos de título: linhas numeradas em maiúsculas ou negrito ("1 INTRODUÇÃO", "2.1 Método") e estilos próprios ("Seção Primária", "Título 2") viram títulos do nível da numeração.
 - Numeração manual dos títulos ("1.2 Método") é removida; o abntyp numera sozinho.
 - Citação recuada vira `citacao-longa`; "Fonte: ..." logo abaixo de figura ou tabela vira `fonte[...]` e "Nota: ..." vira `nota-figura[...]`; tabela legendada como "Quadro" vira `quadro()`; equação seguida de "(1)", mesmo digitada como texto comum, é destacada e numerada.
-- Imagens EMF/WMF/TIFF, que o Typst não lê, viram um aviso no lugar da figura.
+- Imagens EMF e WMF viram SVG e TIFF/BMP viram PNG dentro do próprio app (sem programa externo). Se a conversão falhar, um aviso fica no lugar da figura.
 - Sequências longas sem espaço (endereços da web, "xxxxxxxx") ganham pontos de quebra invisíveis para não passar da margem.
 - Tabelas usam o `tabela()` do abntyp: traços do padrão IBGE, sem bordas laterais, cabeçalho repetido e "(continua)" quando a tabela passa de página.
 

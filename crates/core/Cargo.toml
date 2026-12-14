@@ -17,3 +17,6 @@ include_dir.workspace = true
 zip.workspace = true
 quick-xml.workspace = true
 regex = "1"
+# EMF/WMF para SVG em Rust puro (Apache-2.0); TIFF/BMP para PNG.
+metafile = "1.0.1"
+image = { version = "0.25", default-features = false, features = ["png", "tiff", "bmp"] }

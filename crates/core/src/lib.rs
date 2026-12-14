@@ -70,6 +70,103 @@ fn meta_texto(meta: &Value, chave: &str) -> Option<String> {
 /// Imagens EMF, WMF, TIFF... (comuns em Word antigo) não abrem no Typst e
 /// impedem a compilação. Cada uma passa a apontar para um SVG de aviso, o que
 /// mantém a figura, a legenda e a numeração no lugar.
+/// Converte uma imagem que o Typst não lê: EMF e WMF viram SVG, TIFF e BMP
+/// viram PNG, gravados ao lado com a extensão acrescentada. Devolve a
+/// extensão nova, ou `None` se não deu.
+fn converter_imagem(caminho: &Path, ext: &str) -> Option<&'static str> {
+    match ext {
+        "emf" | "wmf" => {
+            let bytes = std::fs::read(caminho).ok()?;
+            let bytes = if ext == "wmf" { wmf_ajustado(&bytes) } else { emf_sem_emf_mais(&bytes) };
+            let svg = metafile::to_svg(&bytes, Default::default()).ok()?.svg;
+            std::fs::write(format!("{}.svg", caminho.display()), svg).ok()?;
+            Some("svg")
+        }
+        "tif" | "tiff" | "bmp" => {
+            let img = image::open(caminho).ok()?;
+            img.save_with_format(format!("{}.png", caminho.display()), image::ImageFormat::Png).ok()?;
+            Some("png")
+        }
+        _ => None,
+    }
+}
+
+/// Dois ajustes no WMF para o conversor (metafile 1.0):
+/// - sem o cabeçalho "placeable" (22 bytes): com ele, o desenho sai deslocado
+///   quando a origem da janela não é zero; sem ele, a caixa vem do próprio
+///   desenho (o tamanho na página vem do .docx);
+/// - a paleta (CREATEPALETTE) não ocupa lugar na tabela de objetos do
+///   conversor e os objetos seguintes ficam com o número errado ("invalid
+///   object handle"): ela vira uma caneta nula, que ocupa o lugar, e
+///   SELECTPALETTE/REALIZEPALETTE saem.
+fn wmf_ajustado(b: &[u8]) -> Vec<u8> {
+    let u16_ = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u32_ = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let mut i = if b.len() >= 22 && u32_(0) == 0x9AC6_CDD7 { 22 } else { 0 };
+    if b.len() < i + 18 {
+        return b.to_vec();
+    }
+    let cab = u16_(i + 2) as usize * 2;
+    if cab < 18 || b.len() < i + cab {
+        return b.to_vec();
+    }
+    let mut out = b[i..i + cab].to_vec();
+    i += cab;
+    while i + 6 <= b.len() {
+        let tam = u32_(i) as usize * 2;
+        let funcao = u16_(i + 4);
+        if tam < 6 || i + tam > b.len() {
+            return b.to_vec();
+        }
+        match funcao {
+            // META_CREATEPALETTE → META_CREATEPENINDIRECT (PS_NULL)
+            0x00F7 => out.extend_from_slice(&[8, 0, 0, 0, 0xFA, 0x02, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            // META_SELECTPALETTE, META_REALIZEPALETTE
+            0x0234 | 0x0035 => {}
+            _ => out.extend_from_slice(&b[i..i + tam]),
+        }
+        i += tam;
+    }
+    let palavras = (out.len() / 2) as u32;
+    out[6..10].copy_from_slice(&palavras.to_le_bytes());
+    out
+}
+
+/// EMF+ "dual" (o que o Office grava): os registros EMF+ vão em comentários
+/// e repetem o desenho dos registros EMF comuns. O conversor ainda não
+/// desenha o texto do EMF+, então ficam só os registros comuns, que trazem
+/// tudo. Arquivo só EMF+ (sem desenho comum) ou que não é EMF fica como está.
+fn emf_sem_emf_mais(b: &[u8]) -> Vec<u8> {
+    let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    if b.len() < 88 || u(0) != 1 || &b[40..44] != b" EMF" {
+        return b.to_vec();
+    }
+    let mut out = Vec::with_capacity(b.len());
+    let (mut i, mut n, mut tirados) = (0usize, 0u32, 0u32);
+    while i + 8 <= b.len() {
+        let (tipo, tam) = (u(i), u(i + 4) as usize);
+        if tam < 8 || i + tam > b.len() {
+            return b.to_vec();
+        }
+        // EMR_COMMENT (70) com a assinatura "EMF+"
+        if tipo == 70 && tam >= 16 && u(i + 12) == 0x2B46_4D45 {
+            tirados += 1;
+        } else {
+            out.extend_from_slice(&b[i..i + tam]);
+            n += 1;
+        }
+        i += tam;
+    }
+    // Só cabeçalho e fim: era EMF+ puro.
+    if tirados == 0 || n <= 3 {
+        return b.to_vec();
+    }
+    let total = out.len() as u32;
+    out[48..52].copy_from_slice(&total.to_le_bytes());
+    out[52..56].copy_from_slice(&n.to_le_bytes());
+    out
+}
+
 fn trocar_imagens_sem_suporte(v: &mut Value, pasta: &Path) -> Vec<String> {
     const LIDOS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "svg", "webp", "pdf"];
     let mut trocadas = Vec::new();
@@ -81,6 +178,21 @@ fn trocar_imagens_sem_suporte(v: &mut Value, pasta: &Path) -> Vec<String> {
                     if let Some(url) = o.get("c").and_then(|c| c[2][0].as_str()).map(String::from) {
                         let ext = Path::new(&url).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
                         if !lidos.contains(&ext.as_str()) && !url.starts_with("http") {
+                            if let Some(novo) = converter_imagem(&pasta.join(&url), &ext) {
+                                o.get_mut("c").unwrap()[2][0] = Value::String(format!("{url}.{novo}"));
+                                // Sem largura no .docx (objeto OLE), vale a do SVG; a
+                                // de mais de 14 cm `comum::limitar_imagens` reduz.
+                                let largura = std::fs::read_to_string(pasta.join(format!("{url}.{novo}")))
+                                    .ok()
+                                    .and_then(|svg| svg.split("width=\"").nth(1)?.split('"').next()?.parse::<f64>().ok());
+                                if let (Some(w), Some(Value::Array(kv))) = (largura, o.get_mut("c").and_then(|c| c[0].get_mut(2))) {
+                                    if !kv.iter().any(|p| p[0] == "width") {
+                                        kv.push(serde_json::json!(["width", format!("{:.2}in", w / 96.0)]));
+                                    }
+                                }
+                                o.values_mut().for_each(|x| visitar(x, pasta, lidos, trocadas));
+                                return;
+                            }
                             let nome = Path::new(&url).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                             let svg = format!(
                                 "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"120\"><rect x=\"1\" y=\"1\" width=\"398\" height=\"118\" fill=\"none\" stroke=\"black\" stroke-dasharray=\"6 4\"/><text x=\"200\" y=\"55\" font-size=\"16\" text-anchor=\"middle\" font-family=\"sans-serif\">Imagem {} não convertida</text><text x=\"200\" y=\"80\" font-size=\"12\" text-anchor=\"middle\" font-family=\"sans-serif\">{}</text></svg>",
