@@ -120,6 +120,19 @@ pub fn sem_numeracao(titulo: &str) -> (usize, String) {
     (n, ws[n.min(ws.len())..].join(" "))
 }
 
+/// "Lista de figuras", "lista de siglas", "índice de tablas"...: as listas
+/// que o abntyp monta sozinho.
+fn lista_gerada(t: &str) -> bool {
+    let Some(resto) = ["lista de ", "lista das ", "lista dos ", "índice de ", "indice de "].iter().find_map(|p| t.strip_prefix(p)) else {
+        return false;
+    };
+    const ITENS: [&str; 16] = [
+        "ilustra", "figura", "tabela", "tabla", "quadro", "cuadro", "gráfico", "grafico", "abrevia", "sigla", "símbolo", "simbolo",
+        "fotografia", "mapa", "equaç", "algoritmo",
+    ];
+    t.split_whitespace().count() <= 8 && ITENS.iter().any(|i| resto.starts_with(i))
+}
+
 fn classificar(titulo: &str) -> Especial {
     let t = normalizar(titulo);
     match t.as_str() {
@@ -128,13 +141,27 @@ fn classificar(titulo: &str) -> Especial {
         "resumen" => return Especial::ResumoOutro("RESUMEN", "Palabras clave"),
         "résumé" | "resume" => return Especial::ResumoOutro("RÉSUMÉ", "Mots-clés"),
         "riassunto" => return Especial::ResumoOutro("RIASSUNTO", "Parole chiave"),
-        "sumário" | "sumario" | "índice" | "indice" | "índice de assuntos" | "indice de assuntos" | "folha de aprovação" => return Especial::Descartar,
+        "sumário" | "sumario" | "índice" | "indice" | "índice general" | "indice general" | "contents" | "table of contents"
+        | "folha de aprovação" => return Especial::Descartar,
         "epígrafe" | "epigrafe" => return Especial::Epigrafe,
-        _ if t.starts_with("lista de ") && t.split_whitespace().count() <= 8 => return Especial::Descartar,
-        "agradecimentos" | "agradecimento" => return Especial::Agradecimentos,
-        "dedicatória" | "dedicatoria" => return Especial::Dedicatoria,
-        "referências" | "referencias" | "referências bibliográficas" | "referencias bibliograficas"
-        | "bibliografia" => return Especial::Referencias,
+        // Só as listas que o abntyp gera: "Lista de asistencia de los
+        // participantes" é conteúdo.
+        _ if lista_gerada(&t) => return Especial::Descartar,
+        "agradecimentos" | "agradecimento" | "agradecimientos" | "agradecimiento" | "acknowledgements" | "acknowledgments" => {
+            return Especial::Agradecimentos
+        }
+        "dedicatória" | "dedicatoria" | "dedicatorias" => return Especial::Dedicatoria,
+        "referências" | "referencias" | "referências bibliográficas" | "referencias bibliograficas" | "referencias bibliográficas"
+        | "bibliografia" | "bibliografía" | "bibliografia consultada" | "referências consultadas" | "references" | "bibliography" => {
+            return Especial::Referencias
+        }
+        // Índice remissivo (de autores, de assuntos): a paginação é a do Word,
+        // mas o conteúdo fica, sem número, depois das referências.
+        _ if (t.starts_with("índice de ") || t.starts_with("indice de ") || t.starts_with("índice onom") || t.starts_with("índice remissivo"))
+            && t.split_whitespace().count() <= 4 =>
+        {
+            return Especial::Divisoria
+        }
         "anexos" | "apêndices" | "apendices" | "anexos/apêndices" | "apêndices/anexos" | "anexos e apêndices"
         | "apêndices e anexos" | "anexos / apêndices" | "apêndices / anexos" | "apêndice" | "apendice" | "anexo"
         | "anexo (s)" | "anexo(s)" | "apêndice (s)" | "apêndice(s)"
@@ -332,6 +359,14 @@ fn alinhamento(a: &Value) -> &'static str {
     }
 }
 
+fn tem_imagem_dentro(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => o.get("t").and_then(Value::as_str) == Some("Image") || o.values().any(tem_imagem_dentro),
+        Value::Array(a) => a.iter().any(tem_imagem_dentro),
+        _ => false,
+    }
+}
+
 /// Reescreve uma tabela do pandoc com o `tabela()` do abntyp, que desenha os
 /// traços do padrão IBGE (sem bordas laterais) e repete o cabeçalho.
 /// A primeira linha (o cabeçalho do Word, ou a primeira do corpo) é o cabeçalho.
@@ -362,6 +397,11 @@ fn tabela_ibge(t: &Value) -> Vec<Value> {
     let colunas = if larguras.len() == ncols && ncols >= 6 && larguras.iter().any(|w| *w >= 3.0 * mediana) {
         let cols: Vec<String> = larguras.iter().map(|w| if *w >= 3.0 * mediana { format!("{:.1}%", 100.0 * w) } else { "auto".into() }).collect();
         format!("({})", cols.join(", "))
+    } else if linhas.iter().any(tem_imagem_dentro) {
+        // Imagem com largura em % numa coluna `auto` fica do tamanho da
+        // tabela toda, e a legenda pode ficar sozinha no pé da página:
+        // colunas iguais, imagem do tamanho da célula.
+        format!("({})", vec!["1fr"; ncols].join(", "))
     } else {
         ncols.to_string()
     };
@@ -1157,6 +1197,29 @@ fn achar_aprovacao(textos: &[String]) -> Option<Aprovacao> {
 /// Aproveita da capa/folha de rosto feitas no Word o que tem rótulo claro:
 /// o texto de natureza ("Trabalho de Conclusão de Curso apresentado...") e
 /// "Orientador(a): Nome".
+/// Onde começa texto corrido nos blocos antes do primeiro título: a partir
+/// do primeiro parágrafo longo ou lista, se dali em diante houver
+/// texto de verdade (300 palavras ou mais), voltando sobre até dois
+/// parágrafos curtos logo antes (um título sem estilo). Capa e folha de
+/// rosto não chegam a isso.
+fn inicio_do_texto(antes: &[Value]) -> Option<usize> {
+    let palavras = |b: &Value| ast::block_text(b).split_whitespace().count();
+    let k = antes.iter().position(|b| match ast::tag(b) {
+        "BulletList" | "OrderedList" => true,
+        // Tabela não: na capa do Word costuma vir a dos autores.
+        "Para" | "Plain" | "Div" => palavras(b) >= 50,
+        _ => false,
+    })?;
+    if antes[k..].iter().map(palavras).sum::<usize>() < 300 {
+        return None;
+    }
+    let mut ini = k;
+    while ini > 0 && k - ini < 2 && matches!(ast::tag(&antes[ini - 1]), "Para" | "Plain" | "Div") && (1..15).contains(&palavras(&antes[ini - 1])) {
+        ini -= 1;
+    }
+    Some(ini)
+}
+
 fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
     let mut d = DadosDaCapa::default();
     let mut textos: Vec<String> = Vec::new();
@@ -1502,6 +1565,11 @@ fn campos_de_modelo(blocks: &[Value]) -> Vec<String> {
                 && dentro.chars().count() <= 80
                 && !numero
                 && !ignorar.contains(&baixo.as_str())
+                // Colchetes que são do texto, não do modelo: interpolação em
+                // citação, tradutor, tipo do documento na referência (APA).
+                && !["sic", "recurso eletrônico", "online", "on-line", "s.f", "n.d", "trad", "grifo", "tradução nossa", "tesis", "tese ", "dissertação", "vídeo", "video", "archivo", "mensagem"]
+                    .iter()
+                    .any(|p| baixo.starts_with(p))
                 && dentro.chars().any(|c| c.is_alphabetic())
             {
                 let x = format!("[{dentro}]");
@@ -1652,6 +1720,12 @@ pub fn montar(
         None => (&blocks[..0], &blocks[..]),
     };
     let da_capa = dados_da_capa(antes);
+    // Capa e folha de rosto feitas no Word saem; mas texto corrido antes do
+    // primeiro título (Word sem títulos no começo) é conteúdo e fica.
+    let (antes, texto_sem_titulo) = match inicio_do_texto(antes) {
+        Some(k) => (&antes[..k], &antes[k..]),
+        None => (antes, &antes[..0]),
+    };
     if !antes.is_empty() {
         rel.avisos.push(format!(
             "{} bloco(s) antes do primeiro título foram descartados (capa e folha de rosto feitas no Word).",
@@ -1659,6 +1733,13 @@ pub fn montar(
         ));
     }
     let mut secoes: Vec<(Option<Value>, Vec<Value>)> = Vec::new();
+    if !texto_sem_titulo.is_empty() {
+        rel.avisos.push(format!(
+            "{} bloco(s) de texto antes do primeiro título reconhecido foram mantidos no começo do texto, sem título. Confira os títulos no Word.",
+            texto_sem_titulo.len()
+        ));
+        secoes.push((None, texto_sem_titulo.to_vec()));
+    }
     for b in resto {
         if ast::header_level(b) == Some(1) || secoes.is_empty() {
             let cab = (ast::header_level(b) == Some(1)).then(|| b.clone());
@@ -1681,6 +1762,10 @@ pub fn montar(
     let mut adiados: Vec<Value> = Vec::new();
     let mut titulo_en: Option<String> = None;
     let mut refs_pendentes: Vec<Value> = Vec::new();
+    let mut refs_conteudo: Vec<Value> = Vec::new();
+    let mut secoes_refs = 0;
+    // Onde a lista entra: antes do primeiro apêndice ou anexo.
+    let mut pos_refs: Option<usize> = None;
     let mut texto_depois_das_refs = false;
     let mut ref_resumo: Option<Value> = None;
     let mut outros_resumos: Vec<(&str, &str, Vec<String>, Vec<Value>)> = Vec::new();
@@ -1737,9 +1822,9 @@ pub fn montar(
                 }
             }
         }
-        if !refs_pendentes.is_empty() {
+        if secoes_refs > 0 && pos_refs.is_none() {
             match classe {
-                Especial::Apendice(..) | Especial::Anexo(..) | Especial::Divisoria => texto.append(&mut refs_pendentes),
+                Especial::Apendice(..) | Especial::Anexo(..) | Especial::Divisoria => pos_refs = Some(texto.len()),
                 Especial::Normal => texto_depois_das_refs = true,
                 _ => {}
             }
@@ -1822,32 +1907,9 @@ pub fn montar(
             Especial::Referencias => {
                 // Guardadas até o fim do texto: no Word, "REFERÊNCIAS" às vezes
                 // vem no meio, com seções do texto depois (NBR 14724 4.2.3).
-                let mut texto = Vec::new();
-                let r = referencias::converter(&conteudo);
-                if r.entradas.is_empty() {
-                    texto.push(raw_typst("#secao(\"REFERÊNCIAS\")"));
-                    // NBR 6023: alinhadas à esquerda, sem recuo, espaço simples e
-                    // uma linha em branco entre elas.
-                    texto.push(raw_typst(
-                        "#[\n#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)",
-                    ));
-                    for b in conteudo {
-                        let t = ast::block_text(&b);
-                        if !t.trim().is_empty() {
-                            texto.push(crate::obs::bloco("referência", &nao_reconhecida(&t)));
-                        }
-                        texto.push(b);
-                    }
-                    texto.push(raw_typst("]"));
-                    rel.avisos.push(
-                        "Referências copiadas como texto (nenhuma foi reconhecida); confira a formatação (NBR 6023).".into(),
-                    );
-                } else {
-                    emitir_referencias(&mut texto, &r, &mut rel);
-                    lista_ref = Some(r);
-                }
-                refs_pendentes.push(raw_typst(MARCA_PRINCIPAL));
-                refs_pendentes.extend(texto);
+                // Mais de uma seção de referências vira uma lista só.
+                secoes_refs += 1;
+                refs_conteudo.extend(conteudo);
             }
             Especial::Apendice(l, nome) => {
                 if nome.trim().is_empty() {
@@ -1876,7 +1938,43 @@ pub fn montar(
             texto.extend(corpo(std::mem::take(&mut adiados)));
         }
     }
-    texto.append(&mut refs_pendentes);
+    if secoes_refs > 0 {
+        if secoes_refs > 1 {
+            rel.avisos.push(format!("O Word tinha {secoes_refs} seções de referências; viraram uma lista só (NBR 14724 4.2.3). Confira."));
+        }
+        let mut texto = Vec::new();
+                let r = referencias::converter(&refs_conteudo);
+                if r.entradas.is_empty() {
+                    texto.push(raw_typst("#secao(\"REFERÊNCIAS\")"));
+                    // NBR 6023: alinhadas à esquerda, sem recuo, espaço simples e
+                    // uma linha em branco entre elas.
+                    texto.push(raw_typst(
+                        "#[\n#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)",
+                    ));
+                    for b in std::mem::take(&mut refs_conteudo) {
+                        let t = ast::block_text(&b);
+                        if !t.trim().is_empty() {
+                            texto.push(crate::obs::bloco("referência", &nao_reconhecida(&t)));
+                        }
+                        texto.push(b);
+                    }
+                    texto.push(raw_typst("]"));
+                    rel.avisos.push(
+                        "Referências copiadas como texto (nenhuma foi reconhecida); confira a formatação (NBR 6023).".into(),
+                    );
+                } else {
+                    emitir_referencias(&mut texto, &r, &mut rel);
+                    lista_ref = Some(r);
+                }
+                refs_pendentes.push(raw_typst(MARCA_PRINCIPAL));
+                refs_pendentes.extend(texto);
+    }
+    match pos_refs {
+        Some(p) => {
+            texto.splice(p..p, refs_pendentes);
+        }
+        None => texto.append(&mut refs_pendentes),
+    }
     if texto_depois_das_refs {
         rel.avisos.push(
             "No Word, \"REFERÊNCIAS\" vinha antes de seções do texto; a lista foi para depois da última seção do texto (NBR 14724 4.2.3). Confira.".into(),
@@ -1915,6 +2013,21 @@ pub fn montar(
     if tipo == TipoAbnt::Artigo && da_capa.titulo.is_none() {
         da_capa.titulo = da_capa.titulo_artigo.take();
     }
+    // Trabalho no formato de artigo (TCC-artigo): sem capa no Word, título no
+    // primeiro parágrafo e nomes com nota de rodapé ("Graduando...",
+    // "Professor..., orientador do trabalho").
+    let mut autor_da_capa: Option<String> = None;
+    if tipo != TipoAbnt::Artigo && da_capa.titulo.is_none() && !da_capa.autores_artigo.is_empty() {
+        let primeiro = antes.iter().map(|b| ast::block_text(b).split_whitespace().collect::<Vec<_>>().join(" ")).find(|t| !t.is_empty());
+        if primeiro.is_some() && primeiro == da_capa.titulo_artigo {
+            da_capa.titulo = da_capa.titulo_artigo.take();
+        }
+        let orienta = |n: &Option<String>| n.as_deref().is_some_and(|n| n.to_lowercase().contains("orientador"));
+        if da_capa.orientador.is_none() {
+            da_capa.orientador = da_capa.autores_artigo.iter().find(|a| orienta(&a.1)).map(|a| a.0.clone());
+        }
+        autor_da_capa = da_capa.autores_artigo.iter().find(|a| !orienta(&a.1)).map(|a| a.0.clone());
+    }
     let mut meta = meta.clone();
     let mut aproveitados = Vec::new();
     // Autor: o informado; no artigo, os nomes abaixo do título; senão, o das
@@ -1923,6 +2036,9 @@ pub fn montar(
         if tipo == TipoAbnt::Artigo && !da_capa.autores_artigo.is_empty() {
             meta.autores = da_capa.autores_artigo.iter().map(|a| a.0.clone()).collect();
             aproveitados.push("autores");
+        } else if let Some(a) = autor_da_capa {
+            meta.autor = Some(a);
+            aproveitados.push("autor");
         } else {
             meta.autor = autor_arquivo;
         }

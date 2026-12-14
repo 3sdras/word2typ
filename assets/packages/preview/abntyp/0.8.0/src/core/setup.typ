@@ -231,7 +231,8 @@
     if it.kind == "parte" or it.kind == table {
       it
     } else {
-      show figure.caption: cap => layout(avail => {
+      // `sticky`: a legenda fica na página do que vem depois dela.
+      show figure.caption: cap => block(sticky: true, layout(avail => {
         let medido = measure(width: avail.width, it.body).width
         let largura = if medido > 0pt { calc.min(avail.width, medido) } else { avail.width }
         // Evita título espremido também em `figure(...)` avulsa (fora de `container()`).
@@ -243,7 +244,7 @@
           largura = calc.min(avail.width, largura + 1cm)
         }
         block(width: largura, align(left, cap))
-      })
+      }))
       it
     }
   }
@@ -252,6 +253,13 @@
   show figure.where(kind: table): set block(breakable: true)
   // Quadro longo também continua na página seguinte, em vez de passar da margem inferior
   show figure.where(kind: "quadro"): set block(breakable: true)
+  // Com a figura quebrável, a legenda (em cima) podia ficar sozinha no pé da
+  // página, com a tabela inteira na seguinte: a legenda vai junto com o que
+  // vem depois dela (o quadro, no `show figure` acima).
+  show figure.where(kind: table): it => {
+    show figure.caption: c => block(sticky: true, width: 100%, c)
+    it
+  }
 
   // Exclusão de indentação em containers que não devem ser indentados
   show heading: set par(first-line-indent: 0pt, justify: false)

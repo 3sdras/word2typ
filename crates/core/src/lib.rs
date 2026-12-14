@@ -81,7 +81,7 @@ fn converter_imagem(caminho: &Path, ext: &str) -> Option<&'static str> {
     match ext {
         "emf" | "wmf" => {
             let bytes = std::fs::read(caminho).ok()?;
-            let bytes = if ext == "wmf" { wmf_ajustado(&bytes) } else { emf_sem_emf_mais(&bytes) };
+            let bytes = if ext == "wmf" { wmf_ajustado(&bytes) } else { emf_recorte_ajustado(emf_sem_emf_mais(&bytes)) };
             let svg = metafile::to_svg(&bytes, Default::default()).ok()?.svg;
             std::fs::write(format!("{}.svg", caminho.display()), svg).ok()?;
             Some("svg")
@@ -134,6 +134,35 @@ fn wmf_ajustado(b: &[u8]) -> Vec<u8> {
     let palavras = (out.len() / 2) as u32;
     out[6..10].copy_from_slice(&palavras.to_le_bytes());
     out
+}
+
+/// EMR_STRETCHDIBITS com recorte da origem um pouco maior que o bitmap (o
+/// Office grava assim: 1216 de largura para um bitmap de 1215): o conversor
+/// recusa a imagem inteira. O recorte é limitado ao tamanho do bitmap.
+fn emf_recorte_ajustado(mut b: Vec<u8>) -> Vec<u8> {
+    let le = |b: &[u8], i: usize| i32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let mut i = 0;
+    while i + 8 <= b.len() {
+        let tipo = le(&b, i);
+        let tam = le(&b, i + 4) as usize;
+        if tam < 8 || i + tam > b.len() {
+            break;
+        }
+        // EMR_STRETCHDIBITS: xSrc 32, ySrc 36, cxSrc 40, cySrc 44, offBmiSrc 48.
+        if tipo == 81 && tam >= 80 {
+            let bmi = i + le(&b, i + 48) as usize;
+            if bmi + 12 <= i + tam {
+                let (w, h) = (le(&b, bmi + 4), le(&b, bmi + 8).abs());
+                let (xs, ys) = (le(&b, i + 32), le(&b, i + 36));
+                let cx = le(&b, i + 40).min(w - xs).max(0);
+                let cy = le(&b, i + 44).min(h - ys).max(0);
+                b[i + 40..i + 44].copy_from_slice(&cx.to_le_bytes());
+                b[i + 44..i + 48].copy_from_slice(&cy.to_le_bytes());
+            }
+        }
+        i += tam;
+    }
+    b
 }
 
 /// EMF+ "dual" (o que o Office grava): os registros EMF+ vão em comentários

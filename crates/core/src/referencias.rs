@@ -285,7 +285,9 @@ impl Analisada {
             s += &format!("  author = {{{}}},\n", self.autores_bib);
         }
         for (k, v) in &self.campos {
-            s += &format!("  {k} = {{{}}},\n", valor_bib(v));
+            // url e doi são literais no BibLaTeX: "\%" ficaria no endereço.
+            let v = if matches!(*k, "url" | "doi") { v.replace(['{', '}'], "") } else { valor_bib(v) };
+            s += &format!("  {k} = {{{v}}},\n");
         }
         s + "}\n\n"
     }
@@ -560,6 +562,39 @@ fn separar_autoria(t: &str) -> Option<(Vec<Autor>, bool, String)> {
     None
 }
 
+re!(RE_AUTOR_DATA, r"^([^()]{2,250}?)\.?\s*\((\d{4}[a-z]?|[sS]\.\s?[fdFD]\.|n\.\s?d\.)(?:,[^)]{0,30})?\)[.,:]?\s+(\S.{9,})$");
+re!(RE_SOBRENOME_APA, r"(?:^|,|&|\by\b|\be\b|\band\b)\s*([\p{Lu}][\p{L}'’\-]+(?:[ \-](?:[dD][aeiou]s?|del|van|von|[\p{Lu}][\p{L}'’\-]+))*)(?:\s\p{Lu}\.)?,\s*\p{Lu}(?:\.|$)");
+
+/// Referência no estilo autor-data (APA, comum em artigos e em trabalhos em
+/// espanhol): "Alonso, C. M., Gallego, D. J. & Homey, P. (1999). Título...".
+/// Fica como escrita no Word; autoria e ano servem para ligar as citações.
+fn autor_data(t: &str) -> Option<Analisada> {
+    let c = RE_AUTOR_DATA.captures(t)?;
+    let autoria = sem_marcas(&c[1]).trim().to_string();
+    if autoria.contains(NI) || autoria.split_whitespace().count() > 40 {
+        return None;
+    }
+    let mut a = Analisada { autoria: autoria.clone(), literal: true, ..Default::default() };
+    a.ano = c[2].to_string();
+    if a.ano.to_lowercase().starts_with('s') || a.ano.starts_with('n') {
+        a.ano = "s.d.".into();
+    }
+    for m in RE_SOBRENOME_APA.captures_iter(&autoria) {
+        a.sobrenomes.push(dobrar(m[1].trim()));
+    }
+    if a.sobrenomes.is_empty() && autoria.trim_end_matches('.').contains(". ") {
+        // "BRASIL. Constituição (1988)." é NBR 6023, não autor-data.
+        return None;
+    }
+    if a.sobrenomes.is_empty() {
+        // Entidade: "Aiteco Consultores, SL." / "Ministerio de Educación."
+        a.entidade = true;
+        let nome = autoria.trim_end_matches(['.', ',']).split(", ").next().unwrap_or("").trim().to_string();
+        a.sobrenomes.push(dobrar(&nome));
+    }
+    Some(a)
+}
+
 fn analisar(b: &Bruta) -> Option<Analisada> {
     let mut t = limpar(&RE_NUMERACAO.replace(&b.texto, ""));
     // "**ABNT** **NBR 6023**" é um destaque só; "**In**:" não é destaque.
@@ -601,6 +636,9 @@ fn analisar(b: &Bruta) -> Option<Analisada> {
     // Citação de exemplo entre aspas, não referência.
     if t.starts_with(['“', '"', '‘']) || sem_marcas(&t).starts_with(['“', '"', '‘']) {
         return None;
+    }
+    if let Some(apa) = autor_data(&t) {
+        return Some(apa);
     }
     let (autores, et_al, mut resto) = separar_autoria(&t)?;
     a.autoria = t[..t.len() - resto.len()].trim().to_string();
@@ -994,7 +1032,7 @@ fn em_obra_maior(a: &mut Analisada, titulo: &str, resto: &str) -> bool {
 // Citações no texto
 // ---------------------------------------------------------------------------
 
-re!(RE_CIT_PAR, r"\(\s*([\p{L}'\- ;.&]+?),?\s+(\d{4}[a-z]?)(?:,\s*p\.\s*(\d+(?:\s*[-–]\s*\d+)?))?\s*\)");
+re!(RE_CIT_PAR, r"\(\s*([\p{L}'\- ;.&,]+?),?\s+(\d{4}[a-z]?)(?:,\s*p\.\s*(\d+(?:\s*[-–]\s*\d+)?))?\s*\)");
 re!(RE_CIT_NARR, r"\b(\p{Lu}[\p{L}'\-]+)(\s+et\s+al\.)?\s+\((\d{4}[a-z]?)(?:,\s*p\.\s*(\d+(?:\s*[-–]\s*\d+)?))?\s*\)");
 
 re!(RE_PAGINA, r"\bp\.(\d)");
@@ -1222,6 +1260,13 @@ fn ligar_inlines(inl: Vec<Value>, r: &Referencias, orfas: &mut Vec<String>, nota
     out
 }
 
+/// Sobrenomes de uma chamada: separados por ";" (NBR 10520), "&", ",", " e ",
+/// " y " ou " and ".
+fn nomes_da_chamada(autoria: &str) -> Vec<String> {
+    RE_SEP_CHAMADA.split(autoria).map(|n| dobrar(n.trim())).filter(|n| !n.is_empty()).collect()
+}
+re!(RE_SEP_CHAMADA, r"\s*[;&,]\s*|\s+(?:e|y|and)\s+");
+
 fn achar(r: &Referencias, nomes: &[String], et_al: bool, ano: &str) -> Option<String> {
     let candidatas: Vec<&Entrada> = r
         .entradas
@@ -1274,7 +1319,16 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>, notas: &mut
             Some(p) => (&autoria[..p], true),
             None => (autoria, false),
         };
-        let nomes: Vec<String> = autoria.split(';').map(|n| dobrar(n.trim())).filter(|n| !n.is_empty()).collect();
+        // "Silva; Souza" (NBR 10520), "Morris & Maisto", "Alonso, Gallego y
+        // Homey" (APA); entidade com "e" no nome ("Instituto ... de Geografia
+        // e Estatística") só se a divisão não achar nada.
+        let mut nomes = nomes_da_chamada(autoria);
+        if achar(r, &nomes, et_al, &c[2]).is_none() {
+            let inteiro: Vec<String> = autoria.split(';').map(|n| dobrar(n.trim())).filter(|n| !n.is_empty()).collect();
+            if achar(r, &inteiro, et_al, &c[2]).is_some() {
+                nomes = inteiro;
+            }
+        }
         // Autoria longa que não é entidade da lista: fica como texto.
         let longa = nomes.iter().any(|n| n.split_whitespace().count() > 4) && achar(r, &nomes, et_al, &c[2]).is_none();
         if nomes.is_empty() || longa {
@@ -1340,8 +1394,9 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>, notas: &mut
             }
             let w_ini = antes.rfind(' ').map_or(0, |i| i + 1);
             let w = &antes[w_ini..];
-            let maiuscula = w.chars().next().is_some_and(char::is_uppercase) && w.chars().all(|x| x.is_alphabetic() || x == '-' || x == '\'');
-            let particula = PARTICULAS.contains(&w) ;
+            let maiuscula = w.chars().next().is_some_and(char::is_uppercase)
+                && w.trim_end_matches(',').chars().all(|x| x.is_alphabetic() || x == '-' || x == '\'');
+            let particula = PARTICULAS.contains(&w) || matches!(w, "&" | "y" | "and");
             if !(maiuscula || particula) {
                 break;
             }
@@ -1350,7 +1405,10 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>, notas: &mut
                 inicios.push(w_ini);
             }
         }
-        let achado = inicios.iter().rev().find_map(|&i| achar(r, &[dobrar(&texto[i..fim_nome])], et_al, ano).map(|k| (i, k)));
+        let achado = inicios.iter().rev().find_map(|&i| {
+            let nome = &texto[i..fim_nome];
+            achar(r, &[dobrar(nome)], et_al, ano).or_else(|| achar(r, &nomes_da_chamada(nome), et_al, ano)).map(|k| (i, k))
+        });
         match achado {
             Some((ini, k)) => {
                 let codigo = match pagina(c.get(4)) {
@@ -1511,6 +1569,22 @@ mod tests {
         assert!(analisar(&br("“Segundo Sousa et al. (2024), a viscosidade é alta.”")).is_none());
         assert!(!parece_referencia("5.1.1.2 – Livro: um só autor"));
         assert!(!parece_referencia("title={A Guide to Real Analysis},"));
+    }
+
+    #[test]
+    fn autor_data_apa() {
+        let a = analisar(&br("Alonso, C.M., Gallego, D.J. & Homey, P. (1999) Los estilos de aprendizaje. Bilbao: Mensajero.")).unwrap();
+        assert!(a.literal);
+        assert_eq!(a.ano, "1999");
+        assert_eq!(a.sobrenomes, vec!["alonso".to_string(), "gallego".to_string(), "homey".to_string()]);
+        let b = analisar(&br("Barca-Lozano, A., Almeida, L. S., & Brenlla-Blanco, J. C. (2012). Motivación. *Revista*, 2(1), 1-9.")).unwrap();
+        assert_eq!(b.sobrenomes[0], "barca-lozano");
+        let f = analisar(&br("Félix M., A. A. (2015). Influencia de la motivación. Lima: PUCP.")).unwrap();
+        assert_eq!(f.sobrenomes, vec!["felix".to_string()]);
+        let c = analisar(&br("Aiteco Consultores, SL. (s.f.). Tormenta de ideas. España.")).unwrap();
+        assert!(c.entidade);
+        assert_eq!(c.ano, "s.d.");
+        assert!(autor_data("BRASIL. Constituição (1988). Constituição da República Federativa do Brasil. Brasília, DF: Senado, 1988.").is_none());
     }
 
     #[test]

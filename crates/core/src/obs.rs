@@ -169,12 +169,14 @@ pub fn numerar(pasta: &Path, mut arquivos: Vec<(String, String)>, origem: &str) 
     if cit + refs > 0 {
         doc += &format!(
             "\n*Resumo:* {cit} citação(ões): {} ligada(s) à lista, {} sem referência correspondente, {} como texto; \
-             {} referência(s): {} reconhecida(s) e {} como texto; {} parágrafo(s) que não parecem referência.\n",
+             {} referência(s): {} formatada(s) pelo abntyp, {} mantida(s) como escritas e {} não reconhecida(s); \
+             {} parágrafo(s) que não parecem referência.\n",
             conta("citação", "ligada à referência"),
             conta("citação", "SEM referência") + conta("citação", "não há lista"),
             conta("citação", "fica como texto"),
             refs - conta("referência", "não parece referência"),
             conta("referência", ": reconhecida"),
+            conta("referência", "fica como escrita no Word"),
             conta("referência", "NÃO reconhecida"),
             conta("referência", "não parece referência"),
         );
