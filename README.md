@@ -49,9 +49,12 @@ A saída fica em `<nome>-typst/`: `documento.typ`, `documento.pdf` e `midia/` (i
 ### Como o modo ABNT trata o Word
 
 - Tudo antes do primeiro título de nível 1 (capa e folha de rosto feitas à mão) é descartado: o abntyp gera os seus.
-- Seções reconhecidas pelo título: **Resumo**, **Abstract** (com "Palavras-chave:" / "Keywords:"), **Agradecimentos**, **Dedicatória**, **Referências**, **Apêndice A – ...**, **Anexo A – ...**. Sumário e listas são descartados.
+- Seções reconhecidas pelo título: **Resumo**, **Abstract**, **Resumen**/**Résumé** (com "Palavras-chave:" / "Keywords:"), **Agradecimentos**, **Dedicatória**, **Epígrafe**, **Referências**, **Apêndice A – ...**, **Anexo A – ...**. Sumário, índice e folha de aprovação feitos à mão são descartados; listas de ilustrações, tabelas e quadros são refeitas pelo abntyp, e listas de siglas e símbolos têm os itens aproveitados.
+- Resumo com vários parágrafos é juntado em um só (NBR 6028); a referência do trabalho no topo do resumo vai para o campo próprio.
+- Word sem estilos de título: linhas numeradas em maiúsculas ou negrito ("1 INTRODUÇÃO", "2.1 Método") e estilos próprios ("Seção Primária", "Título 2") viram títulos do nível da numeração.
 - Numeração manual dos títulos ("1.2 Método") é removida; o abntyp numera sozinho.
-- Citação recuada vira `citacao-longa`; "Fonte: ..." logo abaixo de figura ou tabela vira `fonte[...]`.
+- Citação recuada vira `citacao-longa`; "Fonte: ..." logo abaixo de figura ou tabela vira `fonte[...]` e "Nota: ..." vira `nota-figura[...]`; tabela legendada como "Quadro" vira `quadro()`; equação seguida de "(1)" é numerada.
+- Imagens EMF/WMF/TIFF, que o Typst não lê, viram um aviso no lugar da figura.
 - Tabelas usam o `tabela()` do abntyp: traços do padrão IBGE, sem bordas laterais, cabeçalho repetido e "(continua)" quando a tabela passa de página.
 
 ### Regras dos dois modos

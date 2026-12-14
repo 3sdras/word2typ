@@ -67,6 +67,43 @@ fn meta_texto(meta: &Value, chave: &str) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
+/// Imagens EMF, WMF, TIFF... (comuns em Word antigo) não abrem no Typst e
+/// impedem a compilação. Cada uma passa a apontar para um SVG de aviso, o que
+/// mantém a figura, a legenda e a numeração no lugar.
+fn trocar_imagens_sem_suporte(v: &mut Value, pasta: &Path) -> Vec<String> {
+    const LIDOS: [&str; 7] = ["png", "jpg", "jpeg", "gif", "svg", "webp", "pdf"];
+    let mut trocadas = Vec::new();
+    fn visitar(v: &mut Value, pasta: &Path, lidos: &[&str], trocadas: &mut Vec<String>) {
+        match v {
+            Value::Array(a) => a.iter_mut().for_each(|x| visitar(x, pasta, lidos, trocadas)),
+            Value::Object(o) => {
+                if o.get("t").and_then(Value::as_str) == Some("Image") {
+                    if let Some(url) = o.get("c").and_then(|c| c[2][0].as_str()).map(String::from) {
+                        let ext = Path::new(&url).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                        if !lidos.contains(&ext.as_str()) && !url.starts_with("http") {
+                            let nome = Path::new(&url).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                            let svg = format!(
+                                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"120\"><rect x=\"1\" y=\"1\" width=\"398\" height=\"118\" fill=\"none\" stroke=\"black\" stroke-dasharray=\"6 4\"/><text x=\"200\" y=\"55\" font-size=\"16\" text-anchor=\"middle\" font-family=\"sans-serif\">Imagem {} não convertida</text><text x=\"200\" y=\"80\" font-size=\"12\" text-anchor=\"middle\" font-family=\"sans-serif\">{}</text></svg>",
+                                ext.to_uppercase(),
+                                nome.replace('&', "&amp;").replace('<', "&lt;")
+                            );
+                            let novo = format!("{url}.svg");
+                            if std::fs::write(pasta.join(&novo), svg).is_ok() {
+                                o.get_mut("c").unwrap()[2][0] = Value::String(novo);
+                                trocadas.push(nome);
+                            }
+                        }
+                    }
+                }
+                o.values_mut().for_each(|x| visitar(x, pasta, lidos, trocadas));
+            }
+            _ => {}
+        }
+    }
+    visitar(v, pasta, &LIDOS, &mut trocadas);
+    trocadas
+}
+
 /// Converte um .docx conforme as opções.
 pub fn converter(op: &Opcoes) -> Result<Resultado> {
     std::fs::create_dir_all(&op.pasta_saida)
@@ -83,8 +120,16 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     };
     let _ = std::fs::remove_file(&temp);
     let mut doc = lido?;
-    let mut blocos: Vec<Value> = comum::normalizar(doc["blocks"].as_array().cloned().unwrap_or_default());
     let mut avisos = Vec::new();
+    let trocadas = trocar_imagens_sem_suporte(&mut doc["blocks"], &pasta);
+    if !trocadas.is_empty() {
+        avisos.push(format!(
+            "{} imagem(ns) em formato que o Typst não lê ({}) ficaram como um quadro de aviso no PDF; salve-as como PNG ou SVG no Word e converta de novo.",
+            trocadas.len(),
+            trocadas.join(", ")
+        ));
+    }
+    let mut blocos: Vec<Value> = comum::normalizar(doc["blocks"].as_array().cloned().unwrap_or_default());
     let inferidos = comum::inferir_titulos(&mut blocos);
     if inferidos > 0 {
         avisos.push(format!(
@@ -92,6 +137,13 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
         ));
     }
     let blocos = comum::legendas(blocos);
+    let orfas = comum::legendas_sem_ilustracao(&blocos);
+    if !orfas.is_empty() {
+        avisos.push(format!(
+            "Legenda(s) sem imagem ou tabela ao lado: {}. O Word pode ter ali um desenho, SmartArt ou gráfico que o conversor não lê; insira a ilustração como imagem.",
+            orfas.iter().map(|l| format!("\"{l}\"")).collect::<Vec<_>>().join("; ")
+        ));
+    }
     let props = docx::propriedades(&entrada);
     let titulo_docx = meta_texto(&doc["meta"], "title").or(props.titulo);
     // Autor de uma palavra só ("ICET", "Usuário") é quem criou o modelo, não o autor.

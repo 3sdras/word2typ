@@ -33,7 +33,16 @@ pub fn inferir_titulos(blocks: &mut [Value]) -> usize {
         }
         let letras: Vec<char> = texto.chars().filter(|c| c.is_alphabetic()).collect();
         let maiusculas = !letras.is_empty() && letras.iter().all(|c| c.is_uppercase());
-        let nivel = if maiusculas { 1 } else { 2 };
+        // "2.1 Figuras": o nível vem da numeração; senão, da caixa.
+        let numero = texto.split_whitespace().next().unwrap_or("").trim_end_matches(['.', ')']);
+        let partes = numero.split('.').count();
+        let nivel = if !numero.is_empty() && numero.chars().all(|c| c.is_ascii_digit() || c == '.') && partes <= 5 {
+            partes
+        } else if maiusculas {
+            1
+        } else {
+            2
+        };
         // Desembrulha o negrito: o tema cuida do peso do título.
         let mut conteudo = Vec::new();
         for x in inl {
@@ -54,7 +63,15 @@ fn e_legenda(b: &Value) -> Option<String> {
     if !(estilo.contains("caption") || estilo.contains("legenda")) {
         return None;
     }
-    Some(ast::block_text(b).trim().to_string())
+    let t = ast::block_text(b).trim().to_string();
+    // "Fonte: ..." e "Nota: ..." com estilo de legenda vão abaixo da
+    // ilustração (NBR 14724 5.8), não são o título dela.
+    (!e_fonte_ou_nota(&t)).then_some(t)
+}
+
+pub fn e_fonte_ou_nota(texto: &str) -> bool {
+    let b = texto.trim_start().to_lowercase();
+    ["fonte:", "fonte -", "fonte –", "fontes:", "nota:", "notas:"].iter().any(|p| b.starts_with(p))
 }
 
 /// Parágrafo comum que é uma legenda ("**Tabela 1 -** Habilidades"): só vale
@@ -66,7 +83,14 @@ fn legenda_sem_estilo(b: &Value) -> Option<String> {
     }
     let t = ast::block_text(b).trim().to_string();
     let ws: Vec<&str> = t.split_whitespace().collect();
-    if ws.len() < 3 || ws.len() > 40 || !rotulo_em(&ws, 0) {
+    if ws.len() < 3 || ws.len() > 40 {
+        return None;
+    }
+    // "Quadro – Normas utilizadas" (sem número: o Typst numera).
+    if rotulo_sem_numero(&ws) {
+        return Some(t);
+    }
+    if !rotulo_em(&ws, 0) {
         return None;
     }
     let sep = ws[1].ends_with(['-', '–', '—', ':', '.']) || matches!(ws[2], "-" | "–" | "—" | ":");
@@ -79,10 +103,15 @@ const ROTULOS: [&str; 10] =
 /// A palavra `i` é um rótulo seguido de número ("Figura 3", "Gráfico 2 -")?
 fn rotulo_em(ws: &[&str], i: usize) -> bool {
     let numero = ws.get(i + 1).map_or(false, |w| {
-        let w = w.trim_end_matches(['.', ':', '-', '–']);
+        // "1\u{ad}": hífen opcional colado ao número no Word.
+        let w = w.trim_end_matches(['.', ':', '-', '–', '\u{ad}', '\u{200b}']);
         !w.is_empty() && w.chars().all(|c| c.is_ascii_digit() || c == '.')
     });
     numero && ROTULOS.contains(&ws[i].to_lowercase().as_str())
+}
+
+fn rotulo_sem_numero(ws: &[&str]) -> bool {
+    ws.len() >= 3 && ROTULOS.contains(&ws[0].to_lowercase().as_str()) && matches!(ws[1], "-" | "–" | "—")
 }
 
 /// Texto que começa como legenda ("Figura 1 - ...") dividido em legendas, uma
@@ -104,6 +133,9 @@ pub fn partes_de_legenda(texto: &str) -> Option<Vec<String>> {
 /// "Figura 1 – Gráfico" → "Gráfico" (o Typst numera sozinho).
 pub fn sem_rotulo(legenda: &str) -> String {
     let ws: Vec<&str> = legenda.split_whitespace().collect();
+    if rotulo_sem_numero(&ws) {
+        return ws[2..].join(" ");
+    }
     if !ws.is_empty() && rotulo_em(&ws, 0) {
         let mut k = 2;
         while k < ws.len() && matches!(ws[k], "-" | "–" | "—" | ":" | ".") {
@@ -157,7 +189,13 @@ pub fn normalizar(blocks: Vec<Value>) -> Vec<Value> {
         match ast::tag(&b) {
             "Figure" => {
                 let c = ast::content(&b);
-                out.extend(legenda_como_div(&c[1][1]));
+                // O pandoc toma o parágrafo de estilo Legenda logo abaixo da
+                // imagem como legenda; se for "Fonte: ...", ele fica embaixo.
+                let leg = legenda_como_div(&c[1][1]);
+                let fonte_embaixo = leg.iter().all(|l| e_fonte_ou_nota(&ast::block_text(l))) && !leg.is_empty();
+                if !fonte_embaixo {
+                    out.extend(leg.iter().cloned());
+                }
                 for corpo in c[2].as_array().cloned().unwrap_or_default() {
                     // A imagem vem como Plain; as regras procuram Para.
                     if ast::tag(&corpo) == "Plain" {
@@ -165,6 +203,9 @@ pub fn normalizar(blocks: Vec<Value>) -> Vec<Value> {
                     } else {
                         out.extend(normalizar(vec![corpo]));
                     }
+                }
+                if fonte_embaixo {
+                    out.extend(leg);
                 }
             }
             "Table" => {
@@ -245,19 +286,74 @@ fn sem_divs_de_estilo(blocks: Vec<Value>) -> Vec<Value> {
     out
 }
 
+/// Parágrafo de legenda com a imagem dentro ("[imagem] Figura 1 – Estrutura"):
+/// vira a legenda, em cima, e a imagem, embaixo (NBR 14724 5.8).
+fn imagem_e_legenda_separadas(blocks: Vec<Value>) -> Vec<Value> {
+    let mut out = Vec::with_capacity(blocks.len());
+    for b in blocks {
+        let paras = if ast::tag(&b) == "Div" && e_legenda(&b).is_some() { ast::div_blocks(&b) } else { vec![] };
+        let com_imagem = paras.len() == 1
+            && ast::para_inlines(&paras[0]).map_or(false, |inl| inl.iter().any(|i| ast::tag(i) == "Image"));
+        if !com_imagem {
+            out.push(b);
+            continue;
+        }
+        let inl = ast::para_inlines(&paras[0]).cloned().unwrap_or_default();
+        let (imgs, texto): (Vec<Value>, Vec<Value>) = inl.into_iter().partition(|i| ast::tag(i) == "Image");
+        if partes_de_legenda(ast::inlines_text(&Value::Array(texto.clone())).trim()).is_none() {
+            out.push(b);
+            continue;
+        }
+        let mut leg = b.clone();
+        leg["c"][1] = json!([{"t": "Para", "c": texto}]);
+        out.push(leg);
+        out.push(ast::para(imgs));
+    }
+    out
+}
+
+/// Legendas "Figura 2 – ..." que ficaram sem imagem ou tabela vizinha (o Word
+/// tinha um desenho, SmartArt ou gráfico que o pandoc não extrai).
+pub fn legendas_sem_ilustracao(blocks: &[Value]) -> Vec<String> {
+    let mut v = Vec::new();
+    for b in blocks {
+        if ast::tag(b) == "Div" {
+            if let Some(l) = e_legenda(b) {
+                if partes_de_legenda(&l).is_some() {
+                    v.push(l);
+                }
+            } else {
+                v.extend(legendas_sem_ilustracao(&ast::div_blocks(b)));
+            }
+        }
+    }
+    v
+}
+
 /// Liga legendas do Word (estilo "Legenda"/"Caption") à figura ou tabela
 /// vizinha: imagens viram `#figure(caption: ...)`, tabelas recebem a legenda.
 pub fn legendas(blocks: Vec<Value>) -> Vec<Value> {
-    let blocks = ast::agrupar_estilos(blocks);
+    let blocks = imagem_e_legenda_separadas(ast::agrupar_estilos(blocks));
     let mut out: Vec<Value> = Vec::new();
     let mut i = 0;
     while i < blocks.len() {
         let b = &blocks[i];
-        if let Some(leg) = e_legenda(b).or_else(|| legenda_sem_estilo(b)) {
+        // Legenda num parágrafo com borda/sombreamento (Div de estilo do word2typ).
+        let interno = (ast::tag(b) == "Div" && ast::custom_style(b).map_or(false, |e| e.starts_with("W2T")))
+            .then(|| ast::div_blocks(b))
+            .filter(|v| v.len() == 1)
+            .map(|mut v| v.remove(0));
+        if let Some(leg) = e_legenda(b).or_else(|| legenda_sem_estilo(interno.as_ref().unwrap_or(b))) {
             let texto = sem_rotulo(&leg);
             // Legenda antes (padrão ABNT) ou depois da ilustração.
-            let alvo = if blocks.get(i + 1).map_or(false, |x| so_imagem(x) || ast::tag(x) == "Table") {
-                Some(i + 1)
+            // Parágrafos vazios entre a legenda e a ilustração não contam.
+            let vazio = |x: &Value| matches!(ast::tag(x), "Para" | "Plain") && ast::block_text(x).trim().is_empty() && !so_imagem(x);
+            let mut j = i + 1;
+            while blocks.get(j).map_or(false, vazio) {
+                j += 1;
+            }
+            let alvo = if blocks.get(j).map_or(false, |x| so_imagem(x) || ast::tag(x) == "Table") {
+                Some(j)
             } else if out.last().map_or(false, |x| so_imagem(x) || ast::tag(x) == "Table") {
                 Some(usize::MAX)
             } else {
@@ -355,9 +451,10 @@ fn consertar(v: Value, ids: &std::collections::HashSet<String>) -> Value {
                 let quebrado = ast::tag(&x) == "Link"
                     && x["c"][2][0].as_str().map_or(false, |u| u.starts_with('#') && !ids.contains(&u[1..]));
                 if quebrado {
-                    for i in x["c"][1].as_array().cloned().unwrap_or_default() {
-                        out.push(consertar(i, ids));
-                    }
+                    // Os filhos passam pela mesma regra (link dentro de link,
+                    // comum no sumário feito à mão).
+                    let filhos = consertar(x["c"][1].clone(), ids);
+                    out.extend(filhos.as_array().cloned().unwrap_or_default());
                 } else {
                     out.push(consertar(x, ids));
                 }

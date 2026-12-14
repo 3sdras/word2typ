@@ -6,6 +6,10 @@
   palavras-chave: ("álgebra", "ensino", "Typst",),
   palavras-chave-en: ("algebra", "teaching", "Typst",),
   fonte: "Libertinus Serif",
+  agradecimentos: [
+Agradeço aos colegas do departamento de matemática pelo apoio durante a elaboração deste trabalho.
+
+  ],
   resumo: [
 Este trabalho investiga o uso da linguagem Typst na produção de material didático de álgebra linear, avaliando clareza e produtividade.
 
