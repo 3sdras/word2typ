@@ -180,6 +180,7 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     };
     doc["blocks"] = Value::Array(comum::sem_links_quebrados(novos_blocos));
     comum::quebrar_palavras_longas(&mut doc["blocks"]);
+    comum::limitar_imagens(&mut doc["blocks"]);
     // O pandoc não precisa repetir título/autor: o preâmbulo cuida disso.
     doc["meta"] = Value::Object(Default::default());
     let corpo = pandoc::write_typst(&doc)?;

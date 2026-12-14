@@ -154,6 +154,8 @@ fn tipo_da_figura(legenda: &str, padrao: &str) -> String {
     match primeira.as_str() {
         "gráfico" | "grafico" => "kind: \"grafico\", supplement: [Gráfico]".into(),
         "quadro" => "kind: \"quadro\", supplement: [Quadro]".into(),
+        // Tabela colada como imagem: continua tabela (numeração e lista de tabelas).
+        "tabela" if padrao == "image" => "kind: table, supplement: [Tabela]".into(),
         _ => format!("kind: {padrao}"),
     }
 }
@@ -334,6 +336,22 @@ pub fn legendas_sem_ilustracao(blocks: &[Value]) -> Vec<String> {
 /// vizinha: imagens viram `#figure(caption: ...)`, tabelas recebem a legenda.
 pub fn legendas(blocks: Vec<Value>) -> Vec<Value> {
     let blocks = imagem_e_legenda_separadas(ast::agrupar_estilos(blocks));
+    // Imagem com recuo no Word vira "citação" no pandoc; ilustração não é citação.
+    let blocks: Vec<Value> = blocks
+        .into_iter()
+        .flat_map(|b| match ast::content(&b).as_array() {
+            Some(c)
+                if ast::tag(&b) == "BlockQuote"
+                    && c.iter().any(so_imagem)
+                    && c.iter().all(|x| {
+                        so_imagem(x) || ast::block_text(x).trim().is_empty() || e_legenda(x).is_some() || legenda_sem_estilo(x).is_some() || e_fonte_ou_nota(&ast::block_text(x))
+                    }) =>
+            {
+                c.clone()
+            }
+            _ => vec![b],
+        })
+        .collect();
     let mut out: Vec<Value> = Vec::new();
     let mut i = 0;
     while i < blocks.len() {
@@ -477,6 +495,33 @@ pub fn quebrar_palavras_longas(v: &mut Value) {
                 }
             }
         },
+        _ => {}
+    }
+}
+
+/// Imagem do Word quase da largura da área de texto do A4 com margens ABNT
+/// (16 cm) passa da margem com o recuo de parágrafo: fica com 90% da coluna.
+pub fn limitar_imagens(v: &mut Value) {
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(limitar_imagens),
+        Value::Object(o) => {
+            if o.get("t").and_then(|t| t.as_str()) == Some("Image") {
+                if let Some(kv) = o.get_mut("c").and_then(|c| c.get_mut(0)).and_then(|a| a.get_mut(2)).and_then(|k| k.as_array_mut()) {
+                    let cm = |x: &str| -> Option<f64> {
+                        let (n, u) = x.split_at(x.find(|c: char| c.is_alphabetic())?);
+                        let n: f64 = n.parse().ok()?;
+                        Some(match u { "in" => n * 2.54, "cm" => n, "mm" => n / 10.0, "pt" => n / 28.35, _ => return None })
+                    };
+                    let larga = kv.iter().any(|p| p[0] == "width" && p[1].as_str().and_then(cm).is_some_and(|w| w > 14.0));
+                    if larga {
+                        kv.retain(|p| p[0] != "width" && p[0] != "height");
+                        kv.push(json!(["width", "90%"]));
+                    }
+                }
+            } else if let Some(c) = o.get_mut("c") {
+                limitar_imagens(c);
+            }
+        }
         _ => {}
     }
 }

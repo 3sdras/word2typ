@@ -137,11 +137,13 @@ fn classificar(titulo: &str) -> Especial {
         | "bibliografia" => return Especial::Referencias,
         "anexos" | "apêndices" | "apendices" | "anexos/apêndices" | "apêndices/anexos" | "anexos e apêndices"
         | "apêndices e anexos" | "anexos / apêndices" | "apêndices / anexos" | "apêndice" | "apendice" | "anexo"
-        | "anexo (s)" | "anexo(s)" | "apêndice (s)" | "apêndice(s)" => return Especial::Divisoria,
+        | "anexo (s)" | "anexo(s)" | "apêndice (s)" | "apêndice(s)"
+        // Glossário: título sem indicativo numérico (NBR 14724 5.2.3), depois das referências.
+        | "glossário" | "glossario" => return Especial::Divisoria,
         _ => {}
     }
-    // "APÊNDICE A – Questionário" / "ANEXO B - Norma"
-    let ws: Vec<&str> = titulo.split_whitespace().collect();
+    // "APÊNDICE A – Questionário" / "ANEXO B - Norma" / "APENDICE - A"
+    let ws: Vec<&str> = titulo.split_whitespace().enumerate().filter(|(i, w)| *i != 1 || !matches!(*w, "-" | "–" | "—")).map(|x| x.1).collect();
     if ws.len() >= 2 {
         let p = ws[0].to_lowercase();
         let letra = ws[1].trim_end_matches(['.', ':', '-', '–']).to_string();
@@ -620,6 +622,8 @@ fn promover_marcos(mut blocks: Vec<Value>) -> Vec<Value> {
         }
     }
     let primeiro_h1 = blocks.iter().position(|b| ast::header_level(b) == Some(1)).unwrap_or(blocks.len());
+    let n_blocos = blocks.len();
+    let primeiro_titulo = blocks.iter().position(|b| ast::header_level(b).is_some()).unwrap_or(n_blocos);
     // Primeiro título do texto (não de resumo, abstract...).
     let primeiro_texto = blocks
         .iter()
@@ -657,6 +661,9 @@ fn promover_marcos(mut blocks: Vec<Value>) -> Vec<Value> {
                 referencias_ok = false;
                 out.push(como_titulo(&b))
             }
+            // Referências antes de qualquer título é lista de elementos do
+            // modelo, não a seção.
+            Some(Especial::Referencias) if i < primeiro_titulo && primeiro_titulo < n_blocos => out.push(b),
             Some(_) if i < primeiro_h1 => out.push(como_titulo(&b)),
             _ => out.push(b),
         }
@@ -1649,6 +1656,8 @@ pub fn montar(
     let mut epigrafe: Option<(Vec<Value>, String)> = None;
     let mut adiados: Vec<Value> = Vec::new();
     let mut titulo_en: Option<String> = None;
+    let mut refs_pendentes: Vec<Value> = Vec::new();
+    let mut texto_depois_das_refs = false;
     let mut ref_resumo: Option<Value> = None;
     let mut outros_resumos: Vec<(&str, &str, Vec<String>, Vec<Value>)> = Vec::new();
     let mut ref_abstract: Option<Value> = None;
@@ -1704,9 +1713,19 @@ pub fn montar(
                 }
             }
         }
+        if !refs_pendentes.is_empty() {
+            match classe {
+                Especial::Apendice(..) | Especial::Anexo(..) | Especial::Divisoria => texto.append(&mut refs_pendentes),
+                Especial::Normal => texto_depois_das_refs = true,
+                _ => {}
+            }
+        }
         match classe {
             Especial::Resumo => {
                 rel.palavras_chave = extrair_palavras_chave(&mut conteudo, &["palavras-chave", "palavras chave"]);
+                if rel.palavras_chave.is_empty() {
+                    rel.avisos.push("Resumo sem palavras-chave: a NBR 6028 (4.4) pede as palavras-chave logo abaixo do resumo.".into());
+                }
                 ref_resumo = tirar_referencia(&mut conteudo);
                 resumo = Some(paragrafo_unico(conteudo, "resumo", &mut rel));
             }
@@ -1766,9 +1785,9 @@ pub fn montar(
                         }
                         rel.avisos.push(format!("{}: {} item(ns) passaram para a lista do abntyp. Confira.", titulo.trim(), pares.len()));
                     }
-                    continue;
+                } else {
+                    rel.avisos.push(format!("Seção \"{}\" do Word trocada pela que o abntyp gera.", titulo.trim()));
                 }
-                rel.avisos.push(format!("Seção \"{}\" do Word trocada pela que o abntyp gera.", titulo.trim()));
             }
             Especial::Agradecimentos if conteudo.is_empty() => {
                 rel.avisos.push("Agradecimentos vazios no Word: a página foi omitida.".into());
@@ -1777,6 +1796,9 @@ pub fn montar(
             Especial::Agradecimentos => agradecimentos = Some(conteudo),
             Especial::Dedicatoria => dedicatoria = Some(sem_citacao(conteudo)),
             Especial::Referencias => {
+                // Guardadas até o fim do texto: no Word, "REFERÊNCIAS" às vezes
+                // vem no meio, com seções do texto depois (NBR 14724 4.2.3).
+                let mut texto = Vec::new();
                 let r = referencias::converter(&conteudo);
                 if r.entradas.is_empty() {
                     texto.push(raw_typst("#secao(\"REFERÊNCIAS\")"));
@@ -1794,12 +1816,19 @@ pub fn montar(
                     emitir_referencias(&mut texto, &r, &mut rel);
                     lista_ref = Some(r);
                 }
+                refs_pendentes.extend(texto);
             }
             Especial::Apendice(l, nome) => {
+                if nome.trim().is_empty() {
+                    rel.avisos.push(format!("Apêndice {l} sem título: a NBR 14724 pede a letra, travessão e o título."));
+                }
                 texto.push(raw_typst(format!("#apendice(\"{l}\", {})", s(&nome))));
                 texto.extend(corpo(sem_numero(conteudo)));
             }
             Especial::Anexo(l, nome) => {
+                if nome.trim().is_empty() {
+                    rel.avisos.push(format!("Anexo {l} sem título: a NBR 14724 pede a letra, travessão e o título."));
+                }
                 texto.push(raw_typst(format!("#anexo(\"{l}\", {})", s(&nome))));
                 texto.extend(corpo(sem_numero(conteudo)));
             }
@@ -1811,6 +1840,12 @@ pub fn montar(
         if !adiados.is_empty() {
             texto.extend(corpo(std::mem::take(&mut adiados)));
         }
+    }
+    texto.append(&mut refs_pendentes);
+    if texto_depois_das_refs {
+        rel.avisos.push(
+            "No Word, \"REFERÊNCIAS\" vinha antes de seções do texto; a lista foi para depois da última seção do texto (NBR 14724 4.2.3). Confira.".into(),
+        );
     }
     // Word com "Lista de figuras" e "Lista de ilustrações": uma lista só.
     let mut vistas = Vec::new();
