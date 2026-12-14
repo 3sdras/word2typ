@@ -2,7 +2,7 @@
 
 Gerado por scripts/vendor-packages.sh. Não edite os pacotes à mão.
 
-- abntyp 0.8.0 (commit d0cb4f2add17c0916eadcf554a128fa3793610bc)
+- abntyp 0.8.0 (commit 7d5ab59bb120a3723c1671c6dd18617c776322f6)
 - ferrmat 0.1.3 (commit b2fde0aa3345586bbbfebaf5820e1677e35cd181)
 
 ## Dependências (copiadas do repositório typst/packages)

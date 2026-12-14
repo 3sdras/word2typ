@@ -154,6 +154,15 @@ fn tipo_da_figura(legenda: &str, padrao: &str) -> String {
     match primeira.as_str() {
         "gráfico" | "grafico" => "kind: \"grafico\", supplement: [Gráfico]".into(),
         "quadro" => "kind: \"quadro\", supplement: [Quadro]".into(),
+        // Cada tipo de ilustração tem numeração própria (NBR 14724 5.8).
+        "fotografia" | "mapa" | "desenho" | "esquema" | "fluxograma" | "organograma" | "planta" | "retrato" | "imagem"
+            if padrao == "image" =>
+        {
+            let nome = legenda.split_whitespace().next().unwrap_or("");
+            let mut cs = nome.chars();
+            let nome: String = cs.next().into_iter().flat_map(char::to_uppercase).chain(cs.flat_map(char::to_lowercase)).collect();
+            format!("kind: \"{primeira}\", supplement: [{nome}]")
+        }
         // Tabela colada como imagem: continua tabela (numeração e lista de tabelas).
         "tabela" if padrao == "image" => "kind: table, supplement: [Tabela]".into(),
         _ => format!("kind: {padrao}"),
@@ -438,13 +447,15 @@ mod tests {
     }
 }
 
-/// Sequência longa sem espaço ("xxxxxxxxxxxx...", endereço da web) não tem
-/// onde quebrar e passa da margem no Typst: ganha espaços de largura zero
-/// depois de "/", ".", "_" etc., e a cada 15 caracteres se ainda for longa.
+/// Sequência longa sem espaço ("xxxxxxxxxxxx...") não tem onde quebrar e
+/// passa da margem no Typst: ganha espaços de largura zero depois de "/",
+/// ".", "_" etc., e a cada 15 caracteres se ainda for longa.
 pub fn quebrar_palavras_longas(v: &mut Value) {
     const LONGA: usize = 30;
     fn quebrar(p: &str) -> String {
-        if p.chars().count() < LONGA {
+        // Endereço da web o Typst já quebra sozinho; espaço invisível só
+        // atrapalharia quem copia o endereço do PDF.
+        if p.chars().count() < LONGA || p.contains("://") || p.to_lowercase().starts_with("www.") {
             return p.to_string();
         }
         let n = p.chars().count();

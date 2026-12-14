@@ -352,7 +352,18 @@ fn tabela_ibge(t: &Value) -> Vec<Value> {
 
     let mut out = Vec::new();
     // O recuo de primeira linha do texto ABNT não vale dentro das células.
-    let mut abre = format!("#[\n#set par(first-line-indent: 0pt)\n#tabela(\n  columns: {ncols},");
+    // Tabela de muitas colunas (cronograma) usa as larguras do Word: em
+    // `auto`, a coluna de texto fica espremida entre as estreitas. As
+    // pequenas ficam em `auto`, do tamanho do conteúdo.
+    let larguras: Vec<f64> = colspecs.iter().filter_map(|cs| (ast::tag(&cs[1]) == "ColWidth").then(|| cs[1]["c"].as_f64()).flatten()).collect();
+    let colunas = if larguras.len() == ncols && ncols >= 6 {
+        let total: f64 = larguras.iter().sum();
+        let pct: Vec<String> = larguras.iter().map(|w| format!("{:.1}%", 100.0 * w / total.max(1.0))).collect();
+        format!("({})", pct.join(", "))
+    } else {
+        ncols.to_string()
+    };
+    let mut abre = format!("#[\n#set par(first-line-indent: 0pt)\n#tabela(\n  columns: {colunas},");
     if aligns.iter().any(|a| *a != "auto") {
         abre.push_str(&format!("\n  align: ({},),", aligns.join(", ")));
     }
@@ -1858,13 +1869,15 @@ pub fn montar(
     if listas.iter().any(|l| l.starts_with("#lista-quadros")) {
         for l in listas.iter_mut() {
             if l.as_str() == "#lista-ilustracoes(tipo: \"todas\")" {
-                *l = "#lista-ilustracoes(tipo: (image, \"grafico\"))".into();
+                *l = "#lista-ilustracoes(tipo: (image, \"grafico\", \"fotografia\", \"mapa\", \"desenho\", \"esquema\", \"fluxograma\", \"organograma\", \"planta\", \"retrato\", \"imagem\"))".into();
             }
         }
     }
 
-    if let Some(r) = &lista_ref {
-        let orfas = referencias::ligar_citacoes(&mut texto, r);
+    // Sem lista reconhecida, só acerta a grafia das chamadas (NBR 10520:2023).
+    let sem_lista = referencias::Referencias::default();
+    let orfas = referencias::ligar_citacoes(&mut texto, lista_ref.as_ref().unwrap_or(&sem_lista));
+    if lista_ref.is_some() {
         if !orfas.is_empty() {
             rel.avisos.push(format!(
                 "Citações sem referência correspondente na lista: {}. Confira autor e ano.",
@@ -2226,7 +2239,7 @@ fn separar_epigrafe(conteudo: &mut Vec<Value>) -> Option<(Vec<Value>, String)> {
         let ok = (dentro.contains(',') || dentro.contains(';'))
             && dentro.chars().count() <= 80
             && dentro.chars().next().map_or(false, |c| c.is_uppercase());
-        ok.then(|| (t[..i].trim().to_string(), dentro.trim().to_string()))
+        ok.then(|| (t[..i].trim().to_string(), referencias::grafia_da_chamada(dentro.trim())))
     }
     // Citação recuada com o autor sozinho na última linha ("Thomas Huxley").
     if let Some(q) = conteudo.last().filter(|b| ast::tag(b) == "BlockQuote") {
