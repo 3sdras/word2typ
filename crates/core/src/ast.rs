@@ -206,6 +206,16 @@ pub fn strip_leading_words(inlines: &[Value], mut n: usize) -> Vec<Value> {
                     out.push(json!({"t": tag(&i), "c": rest}));
                 }
             }
+            // Estilo de caractere do Word: [atributos, inlines].
+            "Span" => {
+                let inner = i["c"][1].as_array().cloned().unwrap_or_default();
+                let rest = strip_leading_words(&inner, n);
+                let tirou = inner.iter().filter(|x| tag(x) == "Str").count() - rest.iter().filter(|x| tag(x) == "Str").count();
+                n = n.saturating_sub(tirou.max(1));
+                if !rest.is_empty() {
+                    out.push(json!({"t": "Span", "c": [i["c"][0].clone(), rest]}));
+                }
+            }
             _ => {
                 out.push(i);
                 break;

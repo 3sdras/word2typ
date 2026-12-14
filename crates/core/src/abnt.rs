@@ -169,9 +169,17 @@ fn extrair_palavras_chave(blocos: &mut Vec<Value>, prefixos: &[&str]) -> Vec<Str
         let t = ast::block_text(b).to_lowercase();
         prefixos.iter().any(|p| t.trim_start().starts_with(p))
     });
-    let Some(pos) = pos else { return Vec::new() };
-    let texto = ast::block_text(&blocos[pos]);
-    blocos.remove(pos);
+    let texto = match pos {
+        Some(pos) => {
+            let t = ast::block_text(&blocos[pos]);
+            blocos.remove(pos);
+            t
+        }
+        None => match palavras_chave_no_paragrafo(blocos, prefixos) {
+            Some(t) => t,
+            None => return Vec::new(),
+        },
+    };
     let depois = texto.split_once(':').map(|x| x.1).unwrap_or("");
     let sep = if depois.contains(';') { ';' } else if depois.contains(',') { ',' } else { '.' };
     depois
@@ -179,6 +187,30 @@ fn extrair_palavras_chave(blocos: &mut Vec<Value>, prefixos: &[&str]) -> Vec<Str
         .map(|s| s.trim().trim_end_matches('.').trim().to_string())
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+/// "... texto do resumo. Palavras-chave: a; b." no mesmo parágrafo: corta o
+/// parágrafo antes do rótulo (depois de fim de frase ou quebra de linha) e
+/// devolve o texto do rótulo em diante.
+fn palavras_chave_no_paragrafo(blocos: &mut [Value], prefixos: &[&str]) -> Option<String> {
+    let b = blocos.iter_mut().rev().find(|b| matches!(ast::tag(b), "Para" | "Plain"))?;
+    let inl = b["c"].as_array()?.clone();
+    let k = (1..inl.len()).find(|&k| {
+        let resto = ast::inlines_text(&Value::Array(inl[k..].to_vec())).to_lowercase();
+        let antes = ast::inlines_text(&Value::Array(inl[..k].to_vec()));
+        let fim_de_frase = matches!(ast::tag(&inl[k - 1]), "LineBreak" | "SoftBreak")
+            || antes.trim_end().ends_with(['.', '!', '?']);
+        fim_de_frase
+            && prefixos.iter().any(|p| {
+                resto.starts_with(p) && resto[p.len()..].trim_start_matches('s').trim_start().starts_with(':')
+            })
+    })?;
+    let mut fica = inl[..k].to_vec();
+    while fica.last().is_some_and(|x| matches!(ast::tag(x), "Space" | "SoftBreak" | "LineBreak")) {
+        fica.pop();
+    }
+    *b = ast::para(fica);
+    Some(ast::inlines_text(&Value::Array(inl[k..].to_vec())))
 }
 
 /// NBR 6028 (4.1.2): resumo em parágrafo único, sem tópicos. O abntyp
@@ -381,6 +413,13 @@ fn corpo(blocks: Vec<Value>) -> Vec<Value> {
                 out.push(ast::para(vec![serde_json::json!({"t": "Math", "c": [{"t": "DisplayMath"}, m]})]));
                 out.push(raw_typst("]"));
             }
+            "Para" | "Plain" if equacao_em_texto(&b).is_some() => {
+                // Mesma coisa com a equação digitada como texto comum: o texto
+                // fica como está, mas destacado e numerado pelo Typst.
+                out.push(raw_typst("#math.equation(block: true, numbering: \"(1)\", ["));
+                out.push(serde_json::json!({"t": "Plain", "c": equacao_em_texto(&b).unwrap()}));
+                out.push(raw_typst("])"));
+            }
             "Para" | "Plain" => {
                 let texto = ast::block_text(&b);
                 let anterior_e_ilustracao = out.last().map_or(false, |p| {
@@ -438,6 +477,29 @@ fn equacao_numerada(b: &Value) -> Option<String> {
     let n = n.trim();
     let ok = n.starts_with('(') && n.ends_with(')') && n[1..n.len() - 1].chars().all(|c| c.is_ascii_digit() || c == '.') && n.len() > 2;
     ok.then(|| ast::content(inl[0])[1].as_str().unwrap_or("").to_string())
+}
+
+/// "x2 + y2 = z2 (1)" em texto comum: curto, com sinal de relação e quase
+/// sem palavras. Devolve os inlines sem o número.
+fn equacao_em_texto(b: &Value) -> Option<Vec<Value>> {
+    let mut inl = ast::para_inlines(b)?.clone();
+    while inl.last().is_some_and(|x| matches!(ast::tag(x), "Space" | "SoftBreak")) {
+        inl.pop();
+    }
+    let n = ast::inlines_text(&Value::Array(vec![inl.last()?.clone()]));
+    let num = n.len() > 2 && n.starts_with('(') && n.ends_with(')') && n[1..n.len() - 1].chars().all(|c| c.is_ascii_digit() || c == '.');
+    if !num || inl.iter().any(|x| matches!(ast::tag(x), "Math" | "Image" | "Link" | "Note")) {
+        return None;
+    }
+    inl.pop();
+    while inl.last().is_some_and(|x| matches!(ast::tag(x), "Space" | "SoftBreak")) {
+        inl.pop();
+    }
+    let t = ast::inlines_text(&Value::Array(inl.clone()));
+    let ws: Vec<&str> = t.split_whitespace().collect();
+    let palavras = ws.iter().filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 4).count();
+    let ok = !ws.is_empty() && ws.len() <= 20 && palavras <= 2 && palavras * 3 <= ws.len() && t.contains(['=', '≤', '≥', '≠', '≈', '<', '>']) && !t.trim_end().ends_with('.');
+    ok.then_some(inl)
 }
 
 fn s(v: &str) -> String {
@@ -502,6 +564,9 @@ fn marco(b: &Value) -> Option<Especial> {
     }
 }
 
+/// Classe do título criado de "Resumo: texto..." na mesma linha.
+const NA_LINHA: &str = "w2t-na-linha";
+
 fn resumo_na_linha(b: &Value) -> Option<(Value, Value)> {
     let p = match ast::tag(b) {
         "BlockQuote" => ast::content(b).as_array().filter(|a| a.len() == 1)?.first()?.clone(),
@@ -512,7 +577,7 @@ fn resumo_na_linha(b: &Value) -> Option<(Value, Value)> {
     let t = ast::block_text(&p);
     let primeira = t.split_whitespace().next()?;
     let nome = primeira.trim_end_matches(['.', ':', '-', '–']);
-    if primeira == nome || t.split_whitespace().count() < 15 {
+    if primeira == nome || t.split_whitespace().count() < 8 {
         return None;
     }
     let rotulo = match nome.to_lowercase().as_str() {
@@ -521,7 +586,7 @@ fn resumo_na_linha(b: &Value) -> Option<(Value, Value)> {
         "resumen" => "RESUMEN",
         _ => return None,
     };
-    let cab = serde_json::json!({"t": "Header", "c": [1, ["", [], []], [{"t": "Str", "c": rotulo}]]});
+    let cab = serde_json::json!({"t": "Header", "c": [1, ["", [NA_LINHA], []], [{"t": "Str", "c": rotulo}]]});
     Some((cab, ast::para(ast::strip_leading_words(inl, 1))))
 }
 
@@ -533,7 +598,27 @@ fn como_titulo(b: &Value) -> Value {
 /// Antes do primeiro título, só interessam as seções reconhecidas (resumo,
 /// dedicatória...); o resto é capa/folha de rosto/folha de aprovação feitas à
 /// mão. Depois, parágrafos "Apêndice A - ..." e "ANEXOS" viram títulos.
-fn promover_marcos(blocks: Vec<Value>) -> Vec<Value> {
+fn promover_marcos(mut blocks: Vec<Value>) -> Vec<Value> {
+    // Título de nível 1 comum antes do resumo (título do artigo ou da capa
+    // que virou título por estar em negrito) é capa, não seção do texto: volta
+    // a ser parágrafo. Só 1 ou 2, para não mexer em documento com "Resumo" no fim.
+    let e_texto = |b: &Value| {
+        ast::header_level(b) == Some(1) && matches!(classificar(&sem_numeracao(&ast::block_text(b)).1), Especial::Normal)
+    };
+    let e_resumo = |b: &Value| {
+        resumo_na_linha(b).is_some()
+            || (ast::header_level(b) == Some(1)
+                && matches!(classificar(&sem_numeracao(&ast::block_text(b)).1), Especial::Resumo | Especial::Abstract))
+    };
+    if let Some(r) = blocks.iter().position(e_resumo) {
+        let antes: Vec<usize> = (0..r).filter(|&i| e_texto(&blocks[i])).collect();
+        if antes.len() <= 2 {
+            for i in antes {
+                let inl = blocks[i]["c"][2].clone();
+                blocks[i] = ast::para(vec![serde_json::json!({"t": "Strong", "c": inl})]);
+            }
+        }
+    }
     let primeiro_h1 = blocks.iter().position(|b| ast::header_level(b) == Some(1)).unwrap_or(blocks.len());
     // Primeiro título do texto (não de resumo, abstract...).
     let primeiro_texto = blocks
@@ -864,6 +949,7 @@ struct DadosDaCapa {
     rotulo_coorientador: Option<String>,
     aprovacao: Option<Aprovacao>,
     titulo_artigo: Option<String>,
+    titulo_en: Option<String>,
     submissao: Option<String>,
     aceite: Option<String>,
 }
@@ -1115,6 +1201,7 @@ fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
         };
         d.titulo_artigo = blocos.iter().find_map(|b| curto(b, true)).or_else(|| blocos.iter().find_map(|b| curto(b, false)));
     }
+    d.titulo_en = titulo_em_ingles(blocos, d.titulo.as_deref().or(d.titulo_artigo.as_deref()));
     // Artigo (NBR 6022): datas de submissão e de aprovação.
     for t in &todos {
         let baixo = t.to_lowercase();
@@ -1144,6 +1231,28 @@ fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
 
 /// "Orientador: Fulano", "Título: ..." (rótulo) — não "Revistas científicas:
 /// a busca pela qualidade" (título com subtítulo).
+/// Artigo (NBR 6022): título em outra língua logo abaixo do título, em
+/// inglês ou todo em itálico.
+fn titulo_em_ingles(blocos: &[Value], titulo: Option<&str>) -> Option<String> {
+    let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let titulo = norm(titulo?);
+    let i = blocos.iter().position(|b| !titulo.is_empty() && norm(&ast::block_text(b)).starts_with(&titulo))?;
+    parece_titulo_en(blocos[i + 1..].iter().find(|b| !ast::block_text(b).trim().is_empty())?)
+}
+
+fn parece_titulo_en(b: &Value) -> Option<String> {
+    let inl = ast::para_inlines(b)?;
+    let t = ast::block_text(b).split_whitespace().collect::<Vec<_>>().join(" ");
+    let palavras: Vec<String> = t.to_lowercase().split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(String::from).collect();
+    let tem = |l: &[&str]| palavras.iter().any(|w| l.contains(&w.as_str()));
+    let ingles = tem(&["the", "of", "and", "for", "in", "on", "with", "to", "from", "an", "its", "by"])
+        && !tem(&["de", "do", "da", "dos", "das", "em", "para", "com", "um", "uma", "e", "no", "na", "ao", "el", "los", "las", "del", "y"]);
+    let italico = inl.iter().any(|x| ast::tag(x) == "Emph")
+        && inl.iter().all(|x| matches!(ast::tag(x), "Emph" | "Space" | "SoftBreak" | "LineBreak" | "Span"));
+    let n = palavras.len();
+    ((2..=30).contains(&n) && !t.ends_with('.') && !rotulo_antes_de_dois_pontos(&t) && (ingles || italico)).then_some(t)
+}
+
 fn rotulo_antes_de_dois_pontos(l: &str) -> bool {
     let antes = l.split(':').next().unwrap_or("").to_lowercase();
     antes.split_whitespace().count() <= 1
@@ -1450,6 +1559,7 @@ pub fn montar(
     let mut listas: Vec<String> = Vec::new();
     let mut epigrafe: Option<(Vec<Value>, String)> = None;
     let mut adiados: Vec<Value> = Vec::new();
+    let mut titulo_en: Option<String> = None;
     let mut ref_resumo: Option<Value> = None;
     let mut outros_resumos: Vec<(&str, &str, Vec<String>, Vec<Value>)> = Vec::new();
     let mut ref_abstract: Option<Value> = None;
@@ -1474,6 +1584,25 @@ pub fn montar(
                     ast::block_text(&resto[0]).trim()
                 ));
                 adiados.extend(resto);
+            }
+        }
+        // "Resumo: texto..." na mesma linha é um parágrafo, mais a linha de
+        // palavras-chave; o que vier depois, sem título no Word, é o texto.
+        let na_linha = cab["c"][1][1].as_array().is_some_and(|c| c.iter().any(|x| x == NA_LINHA));
+        if na_linha && conteudo.len() > 1 {
+            let kw = ["palavras-chave", "palavras chave", "keywords", "key words", "key-words", "palabras clave", "palabras-clave", "mots-clés", "mots clés", "parole chiave"];
+            let e_kw = |b: &Value| {
+                let t = ast::block_text(b).trim_start().to_lowercase();
+                kw.iter().any(|k| t.starts_with(k))
+            };
+            let fim = conteudo.iter().take(4).position(e_kw).map_or(1, |p| p + 1);
+            let resto = conteudo.split_off(fim.min(conteudo.len()));
+            // Modelo de artigo com o título em inglês logo antes do "Abstract:".
+            match (&classe, resto.as_slice()) {
+                (Especial::Resumo, [b]) if parece_titulo_en(b).is_some() => titulo_en = parece_titulo_en(b),
+                _ => {
+                    adiados.splice(0..0, resto);
+                }
             }
         }
         if matches!(classe, Especial::Agradecimentos | Especial::Dedicatoria) && epigrafe.is_none() {
@@ -1620,6 +1749,7 @@ pub fn montar(
         }
     }
     let mut da_capa = da_capa;
+    da_capa.titulo_en = da_capa.titulo_en.or(titulo_en);
     let aprovacao = da_capa.aprovacao.take();
     if tipo == TipoAbnt::Artigo && da_capa.titulo.is_none() {
         da_capa.titulo = da_capa.titulo_artigo.take();
@@ -1806,6 +1936,7 @@ pub fn montar(
             let mut d = String::from("#show: artigo.with(\n");
             d += &opt("titulo", &m.titulo);
             d += &opt("subtitulo", &m.subtitulo);
+            d += &opt("titulo-en", &da_capa.titulo_en);
             if !autores.is_empty() {
                 let afil = s(m.instituicao.as_deref().unwrap_or(""));
                 let l: Vec<String> = autores.iter().map(|a| format!("(name: {}, affiliation: {afil})", s(a))).collect();
@@ -2102,6 +2233,38 @@ fn envolver(doc: &mut Vec<Value>, abre: &str, conteudo: Vec<Value>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn p(t: &str) -> Value {
+        let mut v = Vec::new();
+        for (i, w) in t.split(' ').enumerate() {
+            if i > 0 {
+                v.push(serde_json::json!({"t": "Space"}));
+            }
+            v.push(serde_json::json!({"t": "Str", "c": w}));
+        }
+        ast::para(v)
+    }
+
+    #[test]
+    fn equacao_digitada() {
+        assert!(equacao_em_texto(&p("x2 + y2 = z2 (1)")).is_some());
+        assert!(equacao_em_texto(&p("O resultado aparece na tabela = ver (1)")).is_none());
+        assert!(equacao_em_texto(&p("Veja o item (2)")).is_none());
+    }
+
+    #[test]
+    fn palavras_chave_no_fim_do_resumo() {
+        let mut b = vec![p("Texto do resumo. Palavras-chave: a; b; c.")];
+        assert_eq!(extrair_palavras_chave(&mut b, &["palavras-chave"]), vec!["a", "b", "c"]);
+        assert_eq!(ast::block_text(&b[0]), "Texto do resumo.");
+    }
+
+    #[test]
+    fn titulo_em_outra_lingua() {
+        assert!(parece_titulo_en(&p("Teaching algebra with Typst")).is_some());
+        assert!(parece_titulo_en(&p("Ensino de álgebra com Typst")).is_none());
+        assert!(parece_titulo_en(&p("Maria da Silva")).is_none());
+    }
 
     #[test]
     fn tira_numeracao() {
