@@ -44,7 +44,15 @@ word2typ dissertacao.docx --modo abnt --tipo dissertacao \
 word2typ --listar-fontes
 ```
 
-A saída fica em `<nome>-typst/`: `documento.typ`, `documento.pdf` e `midia/` (imagens extraídas do Word). `word2typ --help` lista todas as opções.
+A saída fica em `<nome>-typst/`:
+
+- `documento.typ` (o principal) e `documento.pdf`;
+- `capitulos/01-introducao.typ`, `02-...`: no modo ABNT (menos artigo), cada seção primária do texto vira um arquivo, incluído no principal com `#include`; pré-textuais, referências, apêndices e anexos ficam no principal;
+- `figuras/`: imagens extraídas do Word;
+- `referencias.bib`: referências reconhecidas;
+- `observacoes-conversao.md`: tudo o que convém conferir, com número (W2T-0001...), arquivo e linha. O mesmo número aparece num comentário logo acima do ponto no .typ. Toda citação e toda referência reconhecida entram aí, não só as que deram problema, porque o reconhecimento é por padrões de texto.
+
+`word2typ --help` lista todas as opções.
 
 ### Como o modo ABNT trata o Word
 

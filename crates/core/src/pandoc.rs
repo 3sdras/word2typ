@@ -31,11 +31,12 @@ pub fn pandoc_path() -> PathBuf {
 }
 
 /// Lê o .docx e devolve a árvore do pandoc em JSON.
-/// As imagens são extraídas para `<pasta_saida>/midia/`, com caminhos relativos.
+/// As imagens são extraídas para `<pasta_saida>/figuras/media/`, com caminhos
+/// relativos (`lib::achatar_figuras` as passa para `figuras/`).
 pub fn read_docx(docx: &Path, pasta_saida: &Path) -> Result<Value> {
     let out = Command::new(pandoc_path())
         .arg(docx)
-        .args(["-f", "docx+styles", "-t", "json", "--extract-media=midia"])
+        .args(["-f", "docx+styles", "-t", "json", "--extract-media=figuras"])
         .current_dir(pasta_saida)
         .output()
         .context("não foi possível executar o pandoc (instale-o ou defina WORD2TYP_PANDOC)")?;

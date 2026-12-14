@@ -45,6 +45,8 @@ pub struct Entrada {
     pub sobrenomes: Vec<String>,
     pub et_al: bool,
     pub ano: String,
+    /// Começo do texto do Word (para as observações).
+    pub original: String,
 }
 
 #[derive(Default)]
@@ -72,7 +74,8 @@ pub fn converter(blocos: &[Value]) -> Referencias {
                 let chave = if *n == 1 { base } else { format!("{base}-{}", n) };
                 r.bib += &e.bib(&chave);
                 r.itens.push(Item::Chave(chave.clone()));
-                r.entradas.push(Entrada { chave, sobrenomes: e.sobrenomes.clone(), et_al: e.et_al, ano: std::mem::take(&mut e.ano) });
+                let original = resumo_ref(&ast::block_text(&bloco));
+                r.entradas.push(Entrada { chave, sobrenomes: e.sobrenomes.clone(), et_al: e.et_al, ano: std::mem::take(&mut e.ano), original });
             }
             None => {
                 let t = ast::block_text(&bloco);
@@ -86,6 +89,16 @@ pub fn converter(blocos: &[Value]) -> Referencias {
         }
     }
     r
+}
+
+/// Até 90 caracteres da referência, para as observações.
+pub fn resumo_ref(t: &str) -> String {
+    let t: String = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    if t.chars().count() > 90 {
+        t.chars().take(90).collect::<String>() + "…"
+    } else {
+        t
+    }
 }
 
 /// Referência que fica como texto: "Acesso em 16 jul." e "Disponível em
@@ -857,54 +870,66 @@ fn grafia_abnt(original: &str, autoria: &str, r: &Referencias, trocas: &mut Vec<
 }
 
 /// Liga as citações dos parágrafos às entradas. Devolve as citações que não
-/// têm referência na lista (nem como entrada, nem como texto manual).
-pub fn ligar_citacoes(blocos: &mut [Value], r: &Referencias) -> Vec<String> {
+/// têm referência na lista (nem como entrada, nem como texto manual). Cada
+/// citação reconhecida ganha uma observação (`obs`) acima do parágrafo.
+pub fn ligar_citacoes(blocos: &mut Vec<Value>, r: &Referencias) -> Vec<String> {
     let mut orfas = Vec::new();
-    for b in blocos.iter_mut() {
-        ligar_bloco(b, r, &mut orfas);
-    }
+    ligar_lista(blocos, r, &mut orfas, true);
     orfas.sort();
     orfas.dedup();
     orfas
 }
 
-fn ligar_bloco(b: &mut Value, r: &Referencias, orfas: &mut Vec<String>) {
+/// `linha`: comentário de linha acima do parágrafo; senão (lista, nota de
+/// rodapé), comentário `/* */` no começo dele.
+fn ligar_lista(bs: &mut Vec<Value>, r: &Referencias, orfas: &mut Vec<String>, linha: bool) {
+    let mut i = 0;
+    while i < bs.len() {
+        let mut notas = Vec::new();
+        ligar_bloco(&mut bs[i], r, orfas, &mut notas);
+        if linha {
+            for (k, n) in notas.iter().enumerate() {
+                bs.insert(i + k, crate::obs::bloco("citação", n));
+            }
+            i += notas.len();
+        } else if let Some(Value::Array(inl)) = bs[i].get_mut("c") {
+            for n in notas.iter().rev() {
+                inl.insert(0, crate::obs::em_linha("citação", n));
+            }
+        }
+        i += 1;
+    }
+}
+
+fn ligar_bloco(b: &mut Value, r: &Referencias, orfas: &mut Vec<String>, notas: &mut Vec<String>) {
     match ast::tag(b) {
         "Para" | "Plain" => {
             if let Some(Value::Array(inl)) = b.get_mut("c") {
-                let novo = ligar_inlines(std::mem::take(inl), r, orfas);
+                let novo = ligar_inlines(std::mem::take(inl), r, orfas, notas);
                 *inl = novo;
             }
         }
         "Div" => {
             if let Some(Value::Array(bs)) = b.get_mut("c").and_then(|c| c.get_mut(1)) {
-                for x in bs {
-                    ligar_bloco(x, r, orfas);
-                }
+                ligar_lista(bs, r, orfas, true);
             }
         }
         "BlockQuote" => {
             if let Some(Value::Array(bs)) = b.get_mut("c") {
-                for x in bs {
-                    ligar_bloco(x, r, orfas);
-                }
+                ligar_lista(bs, r, orfas, true);
             }
         }
         "BulletList" => {
             if let Some(Value::Array(itens)) = b.get_mut("c") {
                 for it in itens.iter_mut().filter_map(Value::as_array_mut) {
-                    for x in it {
-                        ligar_bloco(x, r, orfas);
-                    }
+                    ligar_lista(it, r, orfas, false);
                 }
             }
         }
         "OrderedList" => {
             if let Some(Value::Array(itens)) = b.get_mut("c").and_then(|c| c.get_mut(1)) {
                 for it in itens.iter_mut().filter_map(Value::as_array_mut) {
-                    for x in it {
-                        ligar_bloco(x, r, orfas);
-                    }
+                    ligar_lista(it, r, orfas, false);
                 }
             }
         }
@@ -925,7 +950,7 @@ fn texto_simples(i: &Value) -> Option<String> {
     }
 }
 
-fn ligar_inlines(inl: Vec<Value>, r: &Referencias, orfas: &mut Vec<String>) -> Vec<Value> {
+fn ligar_inlines(inl: Vec<Value>, r: &Referencias, orfas: &mut Vec<String>, notas: &mut Vec<String>) -> Vec<Value> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < inl.len() {
@@ -933,9 +958,7 @@ fn ligar_inlines(inl: Vec<Value>, r: &Referencias, orfas: &mut Vec<String>) -> V
             let mut x = inl[i].clone();
             if ast::tag(&x) == "Note" {
                 if let Some(Value::Array(bs)) = x.get_mut("c") {
-                    for b in bs {
-                        ligar_bloco(b, r, orfas);
-                    }
+                    ligar_lista(bs, r, orfas, false);
                 }
             }
             out.push(x);
@@ -952,7 +975,7 @@ fn ligar_inlines(inl: Vec<Value>, r: &Referencias, orfas: &mut Vec<String>) -> V
             }
             j += 1;
         }
-        match substituir(&texto, r, orfas) {
+        match substituir(&texto, r, orfas, notas) {
             Some(mut pedacos) => {
                 // Mantém o itálico que "et al." e "apud" tinham no Word.
                 let italicos: Vec<String> = inl[i..j].iter().filter(|x| e_et_al(x)).map(|x| ast::inlines_text(ast::content(x)).trim().trim_end_matches('.').to_string()).collect();
@@ -1003,7 +1026,15 @@ fn pagina(p: Option<regex::Match>) -> Option<String> {
 }
 
 /// Troca as citações de um trecho de texto simples. `None` se nada mudou.
-fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>) -> Option<Vec<Value>> {
+fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>, notas: &mut Vec<String>) -> Option<Vec<Value>> {
+    let sem_ref = if r.entradas.is_empty() && r.textos_manuais.is_empty() {
+        "citação reconhecida; não há lista de referências reconhecida para ligá-la"
+    } else {
+        "citação SEM referência correspondente na lista; confira autor e ano"
+    };
+    let so_texto = |t: &str, motivo: &str, notas: &mut Vec<String>| {
+        notas.push(format!("\"{t}\": citação reconhecida, mas fica como texto, sem link ({motivo}); grafia ajustada à NBR 10520"))
+    };
     // (início, fim, código Typst)
     let mut trocas: Vec<(usize, usize, String)> = Vec::new();
     for c in RE_CIT_PAR.captures_iter(texto) {
@@ -1011,6 +1042,7 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>) -> Option<V
         let baixo = autoria.to_lowercase();
         if baixo.contains("apud") || baixo.split_whitespace().count() > 12 {
             let todo = c.get(0).unwrap();
+            so_texto(todo.as_str(), "citação com apud ou autoria longa", notas);
             grafia_abnt(todo.as_str(), &c[1], r, &mut trocas, todo.start());
             continue;
         }
@@ -1021,6 +1053,7 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>) -> Option<V
         let nomes: Vec<String> = autoria.split(';').map(|n| dobrar(n.trim())).filter(|n| !n.is_empty()).collect();
         if nomes.is_empty() || nomes.iter().any(|n| n.split_whitespace().count() > 4) {
             let todo = c.get(0).unwrap();
+            so_texto(todo.as_str(), "citação com apud ou autoria longa", notas);
             grafia_abnt(todo.as_str(), &c[1], r, &mut trocas, todo.start());
             continue;
         }
@@ -1032,11 +1065,15 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>) -> Option<V
                     Some(p) => format!("#cite(<{k}>, supplement: [p. {p}])"),
                     None => format!("#cite(<{k}>)"),
                 };
+                notas.push(format!("\"{}\": citação ligada à referência @{k}", todo.as_str()));
                 trocas.push((todo.start(), todo.end(), codigo));
             }
             None => {
                 if !na_lista_manual(r, &nomes[0], ano) {
                     orfas.push(format!("{} ({ano})", autoria.trim()));
+                    notas.push(format!("\"{}\": {}", todo.as_str(), sem_ref));
+                } else {
+                    so_texto(todo.as_str(), "a referência dela ficou como texto, não reconhecida", notas);
                 }
                 // Fica como texto, mas na grafia da NBR 10520:2023 (6.1.1).
                 grafia_abnt(todo.as_str(), &c[1], r, &mut trocas, todo.start());
@@ -1047,6 +1084,7 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>) -> Option<V
     for c in RE_CIT_APUD.captures_iter(texto) {
         let todo = c.get(0).unwrap();
         if !trocas.iter().any(|(a, b, _)| todo.start() < *b && *a < todo.end()) {
+            so_texto(todo.as_str(), "citação com apud", notas);
             grafia_abnt(todo.as_str(), &c[1], r, &mut trocas, todo.start());
         }
     }
@@ -1064,12 +1102,16 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>) -> Option<V
                     Some(p) => format!("#pag(<{k}>, \"{p}\")"),
                     None => format!("#pag(<{k}>)"),
                 };
+                notas.push(format!("\"{}\": citação ligada à referência @{k}", todo.as_str()));
                 trocas.push((todo.start(), todo.end(), codigo));
             }
             None => {
                 // Só avisa se parece mesmo nome próprio de autor.
                 if !na_lista_manual(r, &nome, ano) && c[1].chars().nth(1).is_some_and(|x| x.is_lowercase()) {
                     orfas.push(format!("{} ({ano})", &c[1]));
+                    notas.push(format!("\"{}\": {}", todo.as_str(), sem_ref));
+                } else if na_lista_manual(r, &nome, ano) {
+                    so_texto(todo.as_str(), "a referência dela ficou como texto, não reconhecida", notas);
                 }
                 grafia_abnt(todo.as_str(), &c[1], r, &mut trocas, todo.start());
             }

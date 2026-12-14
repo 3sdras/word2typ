@@ -8,6 +8,7 @@ pub mod comum;
 pub mod compile;
 pub mod docx;
 pub mod ferrmat;
+pub mod obs;
 pub mod pandoc;
 pub mod referencias;
 
@@ -31,7 +32,8 @@ pub enum Modo {
 #[derive(Debug, Clone)]
 pub struct Opcoes {
     pub entrada: PathBuf,
-    /// Pasta onde ficam `documento.typ`, `midia/` e `documento.pdf`.
+    /// Pasta onde ficam `documento.typ`, `capitulos/`, `figuras/`,
+    /// `observacoes-conversao.md` e `documento.pdf`.
     pub pasta_saida: PathBuf,
     pub modo: Modo,
     pub gerar_pdf: bool,
@@ -41,6 +43,8 @@ pub struct Opcoes {
 pub struct Resultado {
     pub typ: PathBuf,
     pub pdf: Option<PathBuf>,
+    /// `observacoes-conversao.md`.
+    pub observacoes: PathBuf,
     pub sugestoes: Vec<Sugestao>,
     pub avisos: Vec<String>,
     /// Número de páginas do PDF (0 se o PDF não foi gerado).
@@ -180,6 +184,11 @@ fn trocar_imagens_sem_suporte(v: &mut Value, pasta: &Path) -> Vec<String> {
                         if !lidos.contains(&ext.as_str()) && !url.starts_with("http") {
                             if let Some(novo) = converter_imagem(&pasta.join(&url), &ext) {
                                 o.get_mut("c").unwrap()[2][0] = Value::String(format!("{url}.{novo}"));
+                                obs::pendente(
+                                    "figura",
+                                    &format!("imagem {} convertida para {}: confira se o desenho saiu completo", ext.to_uppercase(), novo.to_uppercase()),
+                                    &format!("{url}.{novo}"),
+                                );
                                 // Sem largura no .docx (objeto OLE), vale a do SVG; a
                                 // de mais de 14 cm `comum::limitar_imagens` reduz.
                                 let largura = std::fs::read_to_string(pasta.join(format!("{url}.{novo}")))
@@ -201,6 +210,7 @@ fn trocar_imagens_sem_suporte(v: &mut Value, pasta: &Path) -> Vec<String> {
                             );
                             let novo = format!("{url}.svg");
                             if std::fs::write(pasta.join(&novo), svg).is_ok() {
+                                obs::pendente("figura", &format!("imagem {nome} não convertida: ficou um quadro de aviso; salve-a como PNG ou SVG no Word"), &novo);
                                 o.get_mut("c").unwrap()[2][0] = Value::String(novo);
                                 trocadas.push(nome);
                             }
@@ -214,6 +224,83 @@ fn trocar_imagens_sem_suporte(v: &mut Value, pasta: &Path) -> Vec<String> {
     }
     visitar(v, pasta, &LIDOS, &mut trocadas);
     trocadas
+}
+
+/// O pandoc extrai as imagens para `figuras/media/`; elas passam para
+/// `figuras/`.
+fn achatar_figuras(v: &mut Value, pasta: &Path) {
+    let media = pasta.join("figuras").join("media");
+    if let Ok(arqs) = std::fs::read_dir(&media) {
+        for a in arqs.flatten() {
+            let _ = std::fs::rename(a.path(), pasta.join("figuras").join(a.file_name()));
+        }
+        let _ = std::fs::remove_dir(&media);
+    }
+    fn visitar(v: &mut Value) {
+        match v {
+            Value::Array(a) => a.iter_mut().for_each(visitar),
+            Value::Object(o) => {
+                if o.get("t").and_then(Value::as_str) == Some("Image") {
+                    if let Some(url) = o.get_mut("c").and_then(|c| c.get_mut(2)).and_then(|c| c.get_mut(0)) {
+                        if let Some(resto) = url.as_str().and_then(|u| u.strip_prefix("figuras/media/")) {
+                            *url = Value::String(format!("figuras/{resto}"));
+                        }
+                    }
+                }
+                o.values_mut().for_each(visitar);
+            }
+            _ => {}
+        }
+    }
+    visitar(v);
+}
+
+/// Separa as seções primárias do texto (marcadas por `abnt::MARCA_CAPITULO`)
+/// em `capitulos/NN-titulo.typ`, incluídos no principal com `#include`. Só
+/// separa se `separar` e houver pelo menos dois capítulos; as marcas saem.
+fn separar_capitulos(typ: &str, separar: bool) -> (String, Vec<(String, String)>) {
+    let n = typ.lines().filter(|l| l.starts_with(abnt::MARCA_CAPITULO)).count();
+    let mut principal = String::new();
+    let mut capitulos: Vec<(String, String)> = Vec::new();
+    let mut no_capitulo = false;
+    // O arquivo incluído não enxerga os imports do principal.
+    let imports: String = typ.lines().filter(|l| l.starts_with("#import ")).map(|l| format!("{l}\n")).collect();
+    for l in typ.lines() {
+        if let Some(titulo) = l.strip_prefix(abnt::MARCA_CAPITULO) {
+            if separar && n >= 2 {
+                let mut slug: String = referencias::dobrar(titulo)
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                    .collect();
+                while slug.contains("--") {
+                    slug = slug.replace("--", "-");
+                }
+                let slug: String = slug.trim_matches('-').chars().take(40).collect();
+                let slug = slug.trim_end_matches('-');
+                let nome = format!("capitulos/{:02}-{}.typ", capitulos.len() + 1, if slug.is_empty() { "capitulo" } else { slug });
+                principal += &format!("#include \"{nome}\"\n");
+                capitulos.push((nome, format!("// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.md\n{imports}")));
+                no_capitulo = true;
+            }
+            continue;
+        }
+        if l == abnt::MARCA_PRINCIPAL {
+            no_capitulo = false;
+            continue;
+        }
+        match capitulos.last_mut() {
+            // Caminho a partir da raiz do projeto (a pasta do documento.typ).
+            Some((_, c)) if no_capitulo => {
+                *c += &l.replace("image(\"figuras/", "image(\"/figuras/");
+                *c += "\n";
+            }
+            _ => {
+                principal += l;
+                principal += "\n";
+            }
+        }
+    }
+    (principal, capitulos)
 }
 
 /// Converte um .docx conforme as opções.
@@ -232,6 +319,8 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     };
     let _ = std::fs::remove_file(&temp);
     let mut doc = lido?;
+    obs::iniciar();
+    achatar_figuras(&mut doc["blocks"], &pasta);
     let mut avisos = Vec::new();
     let trocadas = trocar_imagens_sem_suporte(&mut doc["blocks"], &pasta);
     if !trocadas.is_empty() {
@@ -251,6 +340,9 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     }
     let blocos = comum::legendas(blocos);
     let orfas = comum::legendas_sem_ilustracao(&blocos);
+    for l in &orfas {
+        obs::pendente("legenda", &format!("legenda \"{l}\" sem imagem ou tabela ao lado: o Word pode ter ali um desenho, SmartArt ou gráfico que o conversor não lê"), l);
+    }
     if !orfas.is_empty() {
         avisos.push(format!(
             "Legenda(s) sem imagem ou tabela ao lado: {}. O Word pode ter ali um desenho, SmartArt ou gráfico que o conversor não lê; insira a ilustração como imagem.",
@@ -294,12 +386,29 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     doc["blocks"] = Value::Array(comum::sem_links_quebrados(novos_blocos));
     comum::quebrar_palavras_longas(&mut doc["blocks"]);
     comum::limitar_imagens(&mut doc["blocks"]);
+    if let Some(Value::Array(bs)) = doc.get_mut("blocks") {
+        obs::posicionar(bs);
+    }
     // O pandoc não precisa repetir título/autor: o preâmbulo cuida disso.
     doc["meta"] = Value::Object(Default::default());
     let corpo = pandoc::write_typst(&doc)?;
 
+    let cabecalho = "// Observações da conversão (citações, referências, figuras...): veja\n\
+                     // observacoes-conversao.md. Cada uma tem um número (W2T-0001...), repetido\n\
+                     // num comentário logo acima do ponto a conferir.\n";
+    let completo = format!("{cabecalho}{preambulo}{corpo}");
+    let separar = matches!(&op.modo, Modo::Abnt { tipo, .. } if *tipo != TipoAbnt::Artigo);
+    let (principal, capitulos) = separar_capitulos(&completo, separar);
+    let _ = std::fs::remove_dir_all(pasta.join("capitulos"));
+    if !capitulos.is_empty() {
+        std::fs::create_dir_all(pasta.join("capitulos"))?;
+    }
+    let mut arquivos = vec![("documento.typ".to_string(), principal)];
+    arquivos.extend(capitulos);
+    for (nome, conteudo) in &arquivos {
+        std::fs::write(pasta.join(nome), conteudo)?;
+    }
     let typ = pasta.join("documento.typ");
-    std::fs::write(&typ, format!("{preambulo}{corpo}"))?;
 
     let mut documento = None;
     let pdf = if op.gerar_pdf {
@@ -312,9 +421,19 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     } else {
         None
     };
+    // Números definitivos das observações e o arquivo que as reúne (os
+    // avisos gerais também vão para lá).
+    for a in &avisos {
+        obs::geral(a);
+    }
+    let origem = entrada.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    for (nome, conteudo) in obs::numerar(&pasta, arquivos, &origem)? {
+        std::fs::write(pasta.join(nome), conteudo)?;
+    }
+    let observacoes = pasta.join("observacoes-conversao.md");
     let paginas = documento.as_ref().map_or(0, |d| d.pages().len());
 
-    Ok(Resultado { typ, pdf, sugestoes, avisos, paginas, documento })
+    Ok(Resultado { typ, pdf, observacoes, sugestoes, avisos, paginas, documento })
 }
 
 /// Recompila um .typ já gerado (depois de o usuário editá-lo) e regrava o PDF

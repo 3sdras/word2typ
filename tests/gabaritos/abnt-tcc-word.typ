@@ -1,3 +1,6 @@
+// Observações da conversão (citações, referências, figuras...): veja
+// observacoes-conversao.md. Cada uma tem um número (W2T-0001...), repetido
+// num comentário logo acima do ponto a conferir.
 // Gerado pelo word2typ. Modo: ABNT (Tcc).
 #import "@preview/abntyp:0.8.0": *
 #show: dados.with(
@@ -30,34 +33,10 @@ Este trabalho propõe o uso de jogos para o ensino da multiplicação nos anos i
 
 ]
 #sumario()
-= INTRODUÇÃO
-<introdução>
-A multiplicação costuma ser um obstáculo para muitos estudantes. Os jogos podem tornar seu aprendizado mais leve.
-
-Nesta pesquisa, aplicamos jogos de tabuleiro adaptados em duas turmas do ensino fundamental.
-
-= RESULTADOS
-<resultados>
-Os resultados da aplicação são apresentados a seguir.
-
-#figure(kind: "grafico", supplement: [Gráfico], caption: [Acertos por questão])[
-#box(image("midia/media/image1.png", height: 1.9685in, width: 3.93701in))
-
-] // fim da figura
-#fonte[
-Autoria própria
-
-]
-#[
-#grid(columns: 2, gutter: 1em, align: bottom,
-  figure(image("midia/media/image1.png", width: 100%), kind: image, caption: [Jogo na turma A]),
-  figure(image("midia/media/image1.png", width: 100%), kind: image, caption: [Jogo na turma B]),
-)
-] // fim da figura
-#fonte[
-Autoria própria
-
-]
+#include "capitulos/01-introducao.typ"
+#include "capitulos/02-resultados.typ"
+// W2T-0001 [referência] "SILVA, A. Jogos na escola. São Paulo: Ática, 2020.": reconhecida, vai para referencias.bib como @silva2020; confira os campos lá e como saiu no PDF
+// W2T-0002 [referência] "SOUZA, M. Matemática lúdica. Rio de Janeiro: LTC, 2018.": reconhecida, vai para referencias.bib como @souza2018; confira os campos lá e como saiu no PDF
 #abnt-bibliography(read("referencias.bib"), completa: true)
 #apendice("A", "Questionário")
 Escola Estadual Exemplo
@@ -70,3 +49,37 @@ BRASIL. BNCC. 2018.
 
 #anexo("A", "Teste inicial")
 Questão 1: calcule 8 × 9.
+// ===== capitulos/01-introducao.typ =====
+// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.md
+#import "@preview/abntyp:0.8.0": *
+= INTRODUÇÃO
+<introdução>
+A multiplicação costuma ser um obstáculo para muitos estudantes. Os jogos podem tornar seu aprendizado mais leve.
+
+Nesta pesquisa, aplicamos jogos de tabuleiro adaptados em duas turmas do ensino fundamental.
+
+// ===== capitulos/02-resultados.typ =====
+// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.md
+#import "@preview/abntyp:0.8.0": *
+= RESULTADOS
+<resultados>
+Os resultados da aplicação são apresentados a seguir.
+
+#figure(kind: "grafico", supplement: [Gráfico], caption: [Acertos por questão])[
+#box(image("/figuras/image1.png", height: 1.9685in, width: 3.93701in))
+
+] // fim da figura
+#fonte[
+Autoria própria
+
+]
+#[
+#grid(columns: 2, gutter: 1em, align: bottom,
+  figure(image("/figuras/image1.png", width: 100%), kind: image, caption: [Jogo na turma A]),
+  figure(image("/figuras/image1.png", width: 100%), kind: image, caption: [Jogo na turma B]),
+)
+] // fim da figura
+#fonte[
+Autoria própria
+
+]

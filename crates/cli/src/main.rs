@@ -115,6 +115,7 @@ fn executar() -> anyhow::Result<()> {
     if let Some(p) = &r.pdf {
         println!("PDF:   {}", p.display());
     }
+    println!("Observações: {}", r.observacoes.display());
     if !r.sugestoes.is_empty() {
         println!("\nCaixas inseridas ({}):", r.sugestoes.len());
         for s in &r.sugestoes {

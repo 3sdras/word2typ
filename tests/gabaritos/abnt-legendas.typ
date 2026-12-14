@@ -1,3 +1,6 @@
+// Observações da conversão (citações, referências, figuras...): veja
+// observacoes-conversao.md. Cada uma tem um número (W2T-0001...), repetido
+// num comentário logo acima do ponto a conferir.
 // Gerado pelo word2typ. Modo: ABNT (Tcc).
 #import "@preview/abntyp:0.8.0": *
 #show: dados.with(
@@ -23,7 +26,7 @@
 Os resultados obtidos são apresentados a seguir.
 
 #figure(kind: image, caption: [Gráfico de exemplo])[
-#box(image("midia/media/image1.png", height: 0.7874in, width: 1.5748in))
+#box(image("figuras/image1.png", height: 0.7874in, width: 1.5748in))
 
 ] // fim da figura
 #fonte[

@@ -334,6 +334,7 @@ async function converter(escolhas) {
       },
     });
     state.resultado = r;
+    $('btn-abrir-obs').disabled = !r.observacoes;
     state.resModo = state.modo;
     state.sugestoes = r.sugestoes || [];
     for (const s of state.sugestoes) if (!(s.id in state.escolhas)) state.escolhas[s.id] = !!s.aceita;
@@ -468,6 +469,7 @@ function ligarEventos() {
 
   $('btn-abrir-pdf').addEventListener('click', () => tentar(() => invoke('abrir', { caminho: state.resultado.pdf })));
   $('btn-abrir-typ').addEventListener('click', () => tentar(() => invoke('abrir', { caminho: state.resultado.typ })));
+  $('btn-abrir-obs').addEventListener('click', () => tentar(() => invoke('abrir', { caminho: state.resultado.observacoes })));
   $('btn-mostrar').addEventListener('click', () => tentar(() => invoke('mostrar_na_pasta', { caminho: state.resultado.pasta || state.resultado.typ })));
 
   $$('.tabs button').forEach((b) => b.addEventListener('click', () => { state.aba = b.dataset.tab; renderAbas(); }));

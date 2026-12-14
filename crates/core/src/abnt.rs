@@ -1614,6 +1614,11 @@ fn arrumar_metadados(meta: &Metadados, rel: &mut RelatorioAbnt) -> Metadados {
 
 /// Monta todos os blocos do documento ABNT (preâmbulo incluído, como blocos
 /// Typst crus, para que o resumo passe pelo conversor do pandoc).
+/// Linhas de comentário que separam, no .typ gerado, os capítulos (seções
+/// primárias do texto) do que fica no arquivo principal.
+pub const MARCA_CAPITULO: &str = "// word2typ:capitulo ";
+pub const MARCA_PRINCIPAL: &str = "// word2typ:principal";
+
 pub fn montar(
     blocks: Vec<Value>,
     tipo: TipoAbnt,
@@ -1826,7 +1831,16 @@ pub fn montar(
                     texto.push(raw_typst(
                         "#[\n#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)",
                     ));
-                    texto.extend(conteudo);
+                    for b in conteudo {
+                        let t = ast::block_text(&b);
+                        if !t.trim().is_empty() {
+                            texto.push(crate::obs::bloco(
+                                "referência",
+                                &format!("\"{}\": NÃO reconhecida, fica como texto, sem formatação automática; confira (NBR 6023)", referencias::resumo_ref(&t)),
+                            ));
+                        }
+                        texto.push(b);
+                    }
                     texto.push(raw_typst("]"));
                     rel.avisos.push(
                         "Referências copiadas como texto (nenhuma foi reconhecida); confira a formatação (NBR 6023).".into(),
@@ -1835,12 +1849,14 @@ pub fn montar(
                     emitir_referencias(&mut texto, &r, &mut rel);
                     lista_ref = Some(r);
                 }
+                refs_pendentes.push(raw_typst(MARCA_PRINCIPAL));
                 refs_pendentes.extend(texto);
             }
             Especial::Apendice(l, nome) => {
                 if nome.trim().is_empty() {
                     rel.avisos.push(format!("Apêndice {l} sem título: a NBR 14724 pede a letra, travessão e o título."));
                 }
+                texto.push(raw_typst(MARCA_PRINCIPAL));
                 texto.push(raw_typst(format!("#apendice(\"{l}\", {})", s(&nome))));
                 texto.extend(corpo(sem_numero(conteudo)));
             }
@@ -1848,10 +1864,13 @@ pub fn montar(
                 if nome.trim().is_empty() {
                     rel.avisos.push(format!("Anexo {l} sem título: a NBR 14724 pede a letra, travessão e o título."));
                 }
+                texto.push(raw_typst(MARCA_PRINCIPAL));
                 texto.push(raw_typst(format!("#anexo(\"{l}\", {})", s(&nome))));
                 texto.extend(corpo(sem_numero(conteudo)));
             }
             Especial::Normal => {
+                // Marca para `lib::separar_capitulos`.
+                texto.push(raw_typst(format!("{MARCA_CAPITULO}{}", titulo_limpo.split_whitespace().collect::<Vec<_>>().join(" "))));
                 texto.extend(corpo(vec![cab]));
                 texto.extend(corpo(conteudo));
             }
@@ -2192,14 +2211,28 @@ fn folha_aprovacao(ap: Option<Aprovacao>, orientador: Option<&str>, rotulo: Opti
 /// alguma ficou como texto, usa `itens:` para manter a ordem do Word.
 fn emitir_referencias(texto: &mut Vec<Value>, r: &referencias::Referencias, rel: &mut RelatorioAbnt) {
     rel.bib = Some(r.bib.clone());
+    let ok = |k: &str| {
+        let e = r.entradas.iter().find(|e| e.chave == k);
+        let o = e.map_or("", |e| e.original.as_str());
+        crate::obs::linha("referência", &format!("\"{o}\": reconhecida, vai para referencias.bib como @{k}; confira os campos lá e como saiu no PDF"))
+    };
     if r.manuais.is_empty() {
+        for item in &r.itens {
+            if let referencias::Item::Chave(k) = item {
+                texto.push(raw_typst(ok(k)));
+            }
+        }
         texto.push(raw_typst("#abnt-bibliography(read(\"referencias.bib\"), completa: true)"));
     } else {
         texto.push(raw_typst("#abnt-bibliography(read(\"referencias.bib\"), completa: true, itens: ("));
         for item in &r.itens {
             match item {
-                referencias::Item::Chave(k) => texto.push(raw_typst(format!("<{k}>,"))),
+                referencias::Item::Chave(k) => texto.push(raw_typst(format!("{}\n<{k}>,", ok(k)))),
                 referencias::Item::Texto(b) => {
+                    texto.push(crate::obs::bloco(
+                        "referência",
+                        &format!("\"{}\": NÃO reconhecida, fica como texto, sem formatação automática; confira (NBR 6023)", referencias::resumo_ref(&ast::block_text(b))),
+                    ));
                     texto.push(raw_typst("["));
                     texto.push(b.clone());
                     texto.push(raw_typst("],"));

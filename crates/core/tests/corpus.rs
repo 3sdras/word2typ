@@ -38,7 +38,16 @@ fn caso(nome: &str, docx: &str, modo: Modo) {
     .unwrap_or_else(|e| panic!("{nome}: {e:#}"));
     assert!(r.pdf.is_some(), "{nome}: PDF não gerado");
 
-    let typ = std::fs::read_to_string(&r.typ).unwrap();
+    // O principal seguido dos capítulos separados, se houver.
+    let mut typ = std::fs::read_to_string(&r.typ).unwrap();
+    let mut capitulos: Vec<PathBuf> = std::fs::read_dir(saida.join("capitulos"))
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    capitulos.sort();
+    for c in capitulos {
+        typ += &format!("// ===== capitulos/{} =====\n", c.file_name().unwrap().to_string_lossy());
+        typ += &std::fs::read_to_string(&c).unwrap();
+    }
     let gabarito = raiz.join("tests/gabaritos").join(format!("{nome}.typ"));
     let arquivo_versao = raiz.join("tests/gabaritos/PANDOC_VERSION");
     if std::env::var("WORD2TYP_ATUALIZAR").is_ok() {
