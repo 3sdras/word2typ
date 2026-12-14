@@ -50,7 +50,9 @@ A saída fica em `<nome>-typst/`:
 - `capitulos/01-introducao.typ`, `02-...`: no modo ABNT (menos artigo), cada seção primária do texto vira um arquivo, incluído no principal com `#include`; pré-textuais, referências, apêndices e anexos ficam no principal;
 - `figuras/`: imagens extraídas do Word;
 - `referencias.bib`: referências reconhecidas;
-- `observacoes-conversao.md`: tudo o que convém conferir, com número (W2T-0001...), arquivo e linha. O mesmo número aparece num comentário logo acima do ponto no .typ. Toda citação e toda referência reconhecida entram aí, não só as que deram problema, porque o reconhecimento é por padrões de texto.
+- `observacoes-conversao.typ` (e o PDF dele): tudo o que convém conferir, com número (W2T-0001...), arquivo e linha. O mesmo número aparece num comentário logo acima do ponto no .typ. Toda citação e toda referência reconhecida entram aí, não só as que deram problema, porque o reconhecimento é por padrões de texto.
+
+Referências: as que seguem os padrões que o word2typ lê vão para `referencias.bib` e são formatadas pelo abntyp. As outras, se tiverem autoria e ano reconhecíveis, ficam como escritas no Word (mesma grafia e destaques), e as citações a elas ganham link. Parágrafos da seção que não parecem referência (instruções e exemplos de modelos) ficam como texto e são marcados nas observações.
 
 `word2typ --help` lista todas as opções.
 

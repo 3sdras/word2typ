@@ -1,5 +1,5 @@
 // Observações da conversão (citações, referências, figuras...): veja
-// observacoes-conversao.md. Cada uma tem um número (W2T-0001...), repetido
+// observacoes-conversao.typ. Cada uma tem um número (W2T-0001...), repetido
 // num comentário logo acima do ponto a conferir.
 // Gerado pelo word2typ. Modo: ABNT (Projeto).
 #import "@preview/abntyp:0.8.0": *
@@ -24,7 +24,7 @@
 #apendice("A", "Questionário")
 Este apêndice apresenta o questionário aplicado aos estudantes participantes da pesquisa.
 // ===== capitulos/01-introducao.typ =====
-// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.md
+// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.typ
 #import "@preview/abntyp:0.8.0": *
 = INTRODUÇÃO
 <introdução>
@@ -43,7 +43,7 @@ Os objetivos deste trabalho são:
 - propor um fluxo de conversão de documentos Word para Typst.
 
 // ===== capitulos/02-metodologia.typ =====
-// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.md
+// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.typ
 #import "@preview/abntyp:0.8.0": *
 = METODOLOGIA
 <metodologia>

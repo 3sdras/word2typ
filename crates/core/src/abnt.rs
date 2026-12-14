@@ -1834,10 +1834,7 @@ pub fn montar(
                     for b in conteudo {
                         let t = ast::block_text(&b);
                         if !t.trim().is_empty() {
-                            texto.push(crate::obs::bloco(
-                                "referência",
-                                &format!("\"{}\": NÃO reconhecida, fica como texto, sem formatação automática; confira (NBR 6023)", referencias::resumo_ref(&t)),
-                            ));
+                            texto.push(crate::obs::bloco("referência", &nao_reconhecida(&t)));
                         }
                         texto.push(b);
                     }
@@ -2207,6 +2204,22 @@ fn folha_aprovacao(ap: Option<Aprovacao>, orientador: Option<&str>, rotulo: Opti
     f
 }
 
+fn literal_obs(k: &str, b: &Value) -> String {
+    format!(
+        "\"{}\": autoria e ano reconhecidos (@{k}), mas fica como escrita no Word, sem formatação automática, porque foge dos padrões que o word2typ formata; as citações a ela ganham link. Confira a grafia (NBR 6023)",
+        referencias::resumo_ref(&ast::block_text(b))
+    )
+}
+
+/// Observação de um parágrafo da seção de referências que ficou como texto.
+fn nao_reconhecida(t: &str) -> String {
+    if referencias::parece_referencia(t) {
+        format!("\"{}\": NÃO reconhecida, fica como texto, sem formatação automática; confira (NBR 6023)", referencias::resumo_ref(t))
+    } else {
+        format!("\"{}\": não parece referência (instrução ou exemplo do modelo?); fica como texto", referencias::resumo_ref(t))
+    }
+}
+
 /// Referências reconhecidas → `#abnt-bibliography` com o `.bib` gerado. Se
 /// alguma ficou como texto, usa `itens:` para manter a ordem do Word.
 fn emitir_referencias(texto: &mut Vec<Value>, r: &referencias::Referencias, rel: &mut RelatorioAbnt) {
@@ -2216,7 +2229,27 @@ fn emitir_referencias(texto: &mut Vec<Value>, r: &referencias::Referencias, rel:
         let o = e.map_or("", |e| e.original.as_str());
         crate::obs::linha("referência", &format!("\"{o}\": reconhecida, vai para referencias.bib como @{k}; confira os campos lá e como saiu no PDF"))
     };
-    if r.manuais.is_empty() {
+    let tem_texto = r.itens.iter().any(|i| !matches!(i, referencias::Item::Chave(_)));
+    if r.bib.trim().is_empty() {
+        // Todas mantidas como escritas: sem .bib, a lista sai como texto.
+        texto.push(raw_typst("#secao(\"REFERÊNCIAS\")"));
+        texto.push(raw_typst("#[\n#set par(first-line-indent: 0pt, justify: false, leading: 0.65em, spacing: 1.3em)"));
+        for item in &r.itens {
+            match item {
+                referencias::Item::Literal(k, b) => {
+                    texto.push(crate::obs::bloco("referência", &literal_obs(k, b)));
+                    texto.push(b.clone());
+                }
+                referencias::Item::Texto(b) => {
+                    texto.push(crate::obs::bloco("referência", &nao_reconhecida(&ast::block_text(b))));
+                    texto.push(b.clone());
+                }
+                referencias::Item::Chave(_) => {}
+            }
+        }
+        texto.push(raw_typst("]"));
+        rel.bib = None;
+    } else if !tem_texto {
         for item in &r.itens {
             if let referencias::Item::Chave(k) = item {
                 texto.push(raw_typst(ok(k)));
@@ -2228,11 +2261,14 @@ fn emitir_referencias(texto: &mut Vec<Value>, r: &referencias::Referencias, rel:
         for item in &r.itens {
             match item {
                 referencias::Item::Chave(k) => texto.push(raw_typst(format!("{}\n<{k}>,", ok(k)))),
+                referencias::Item::Literal(k, b) => {
+                    texto.push(crate::obs::bloco("referência", &literal_obs(k, b)));
+                    texto.push(raw_typst("["));
+                    texto.push(b.clone());
+                    texto.push(raw_typst("],"));
+                }
                 referencias::Item::Texto(b) => {
-                    texto.push(crate::obs::bloco(
-                        "referência",
-                        &format!("\"{}\": NÃO reconhecida, fica como texto, sem formatação automática; confira (NBR 6023)", referencias::resumo_ref(&ast::block_text(b))),
-                    ));
+                    texto.push(crate::obs::bloco("referência", &nao_reconhecida(&ast::block_text(b))));
                     texto.push(raw_typst("["));
                     texto.push(b.clone());
                     texto.push(raw_typst("],"));
@@ -2240,15 +2276,25 @@ fn emitir_referencias(texto: &mut Vec<Value>, r: &referencias::Referencias, rel:
             }
         }
         texto.push(raw_typst("))"));
-        rel.avisos.push(format!(
-            "{} referência(s) não reconhecida(s) ficaram como texto, sem formatação automática: {}.",
-            r.manuais.len(),
-            r.manuais.iter().map(|m| format!("\"{m}…\"")).collect::<Vec<_>>().join("; ")
-        ));
+        if !r.manuais.is_empty() {
+            rel.avisos.push(format!(
+                "{} referência(s) não reconhecida(s) ficaram como texto, sem formatação automática: {}.",
+                r.manuais.len(),
+                r.manuais.iter().map(|m| format!("\"{m}…\"")).collect::<Vec<_>>().join("; ")
+            ));
+        }
+        if r.nao_referencias > 0 {
+            rel.avisos.push(format!(
+                "{} parágrafo(s) da seção de referências não parecem referência (instruções ou exemplos do modelo?) e ficaram como texto. Confira se devem sair.",
+                r.nao_referencias
+            ));
+        }
     }
+    let literais = r.literais.len();
     rel.avisos.push(format!(
-        "{} referência(s) convertidas para referencias.bib e formatadas pelo abntyp (NBR 6023). Confira a lista.",
-        r.entradas.len()
+        "{} referência(s) convertidas para referencias.bib e formatadas pelo abntyp (NBR 6023){}. Confira a lista.",
+        r.entradas.len() - literais,
+        if literais > 0 { format!("; {literais} mantida(s) como escritas no Word, com link nas citações") } else { String::new() }
     ));
 }
 

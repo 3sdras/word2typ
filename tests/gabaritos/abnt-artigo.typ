@@ -1,5 +1,5 @@
 // Observações da conversão (citações, referências, figuras...): veja
-// observacoes-conversao.md. Cada uma tem um número (W2T-0001...), repetido
+// observacoes-conversao.typ. Cada uma tem um número (W2T-0001...), repetido
 // num comentário logo acima do ponto a conferir.
 // Gerado pelo word2typ. Modo: ABNT (Artigo).
 #import "@preview/abntyp:0.8.0": *

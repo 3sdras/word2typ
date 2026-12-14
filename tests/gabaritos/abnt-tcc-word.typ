@@ -1,5 +1,5 @@
 // Observações da conversão (citações, referências, figuras...): veja
-// observacoes-conversao.md. Cada uma tem um número (W2T-0001...), repetido
+// observacoes-conversao.typ. Cada uma tem um número (W2T-0001...), repetido
 // num comentário logo acima do ponto a conferir.
 // Gerado pelo word2typ. Modo: ABNT (Tcc).
 #import "@preview/abntyp:0.8.0": *
@@ -50,7 +50,7 @@ BRASIL. BNCC. 2018.
 #anexo("A", "Teste inicial")
 Questão 1: calcule 8 × 9.
 // ===== capitulos/01-introducao.typ =====
-// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.md
+// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.typ
 #import "@preview/abntyp:0.8.0": *
 = INTRODUÇÃO
 <introdução>
@@ -59,7 +59,7 @@ A multiplicação costuma ser um obstáculo para muitos estudantes. Os jogos pod
 Nesta pesquisa, aplicamos jogos de tabuleiro adaptados em duas turmas do ensino fundamental.
 
 // ===== capitulos/02-resultados.typ =====
-// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.md
+// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.typ
 #import "@preview/abntyp:0.8.0": *
 = RESULTADOS
 <resultados>

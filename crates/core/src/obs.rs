@@ -1,6 +1,6 @@
 //! Observações da conversão: cada uma ganha um número (W2T-0001), vai como
 //! comentário `// W2T-0001 [tipo] texto` logo acima do ponto do .typ e é
-//! reunida em `observacoes-conversao.md`, com arquivo e linha.
+//! reunida em `observacoes-conversao.typ`, com arquivo e linha.
 //!
 //! Durante a conversão as observações são registradas aqui (uma lista por
 //! thread, zerada em `iniciar`) com um número provisório; `numerar` dá os
@@ -107,7 +107,7 @@ fn inserir(blocos: &mut Vec<Value>, k: usize, busca: &str) -> bool {
 }
 
 /// Troca as marcas provisórias pelos números definitivos, na ordem dos
-/// arquivos e das linhas, e grava `observacoes-conversao.md`. `arquivos`:
+/// arquivos e das linhas, e grava `observacoes-conversao.typ`. `arquivos`:
 /// (caminho relativo, conteúdo), na ordem de leitura do documento. Devolve os
 /// conteúdos renumerados.
 pub fn numerar(pasta: &Path, mut arquivos: Vec<(String, String)>, origem: &str) -> std::io::Result<Vec<(String, String)>> {
@@ -148,24 +148,35 @@ pub fn numerar(pasta: &Path, mut arquivos: Vec<(String, String)>, origem: &str) 
         ("legenda", "Legendas"),
         ("geral", "Gerais (sem ponto no texto)"),
     ];
-    let mut md = format!(
-        "# Observações da conversão\n\nArquivo convertido: `{origem}`\n\n\
+    // Texto do usuário vai como string Typst: nada nele vira marcação.
+    let st = |t: &str| format!("#\"{}\"", t.replace('\\', "\\\\").replace('"', "\\\""));
+    let mut doc = format!(
+        "// Gerado pelo word2typ: observações da conversão de {}.\n\
+         #set page(paper: \"a4\", margin: 2cm)\n\
+         #set text(lang: \"pt\", size: 10pt)\n\
+         #set par(justify: false)\n\
+         = Observações da conversão\n\n\
+         Arquivo convertido: {}\n\n\
          Cada observação tem um número (W2T-0001...). No .typ, o mesmo número aparece num \
          comentário logo acima do ponto a conferir: procure-o com a busca do editor.\n\n\
          As citações e referências estão todas aqui, não só as que deram problema: o \
-         word2typ as reconhece por padrões de texto e convém conferir.\n"
+         word2typ as reconhece por padrões de texto e convém conferir.\n",
+        uma_linha(origem),
+        st(origem)
     );
     let conta = |tipo: &str, trecho: &str| regs.iter().filter(|r| r.tipo == tipo && r.texto.contains(trecho)).count();
     let (cit, refs) = (conta("citação", ""), conta("referência", ""));
     if cit + refs > 0 {
-        md += &format!(
-            "\nResumo: {cit} citação(ões) reconhecida(s): {} ligada(s) à lista, {} sem referência correspondente, {} como texto; \
-             {refs} referência(s): {} reconhecida(s) e {} como texto.\n",
+        doc += &format!(
+            "\n*Resumo:* {cit} citação(ões): {} ligada(s) à lista, {} sem referência correspondente, {} como texto; \
+             {} referência(s): {} reconhecida(s) e {} como texto; {} parágrafo(s) que não parecem referência.\n",
             conta("citação", "ligada à referência"),
             conta("citação", "SEM referência") + conta("citação", "não há lista"),
             conta("citação", "fica como texto"),
+            refs - conta("referência", "não parece referência"),
             conta("referência", ": reconhecida"),
             conta("referência", "NÃO reconhecida"),
+            conta("referência", "não parece referência"),
         );
     }
     let mut idx: Vec<usize> = (1..=regs.len()).collect();
@@ -175,15 +186,15 @@ pub fn numerar(pasta: &Path, mut arquivos: Vec<(String, String)>, origem: &str) 
         if deste.is_empty() {
             continue;
         }
-        md += &format!("\n## {titulo} ({})\n\n", deste.len());
+        doc += &format!("\n== {titulo} ({})\n\n", deste.len());
         for k in deste {
             let lugar = match &onde[k] {
                 Some((arq, l)) => format!(" — `{arq}:{l}`"),
                 None => String::new(),
             };
-            md += &format!("- **W2T-{:04}**{lugar}: {}\n", novo_de[k], regs[k - 1].texto);
+            doc += &format!("- *W2T-{:04}*{lugar}: {}\n", novo_de[k], st(&regs[k - 1].texto));
         }
     }
-    std::fs::write(pasta.join("observacoes-conversao.md"), md)?;
+    std::fs::write(pasta.join("observacoes-conversao.typ"), doc)?;
     Ok(arquivos)
 }

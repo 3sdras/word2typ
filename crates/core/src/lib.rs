@@ -33,7 +33,7 @@ pub enum Modo {
 pub struct Opcoes {
     pub entrada: PathBuf,
     /// Pasta onde ficam `documento.typ`, `capitulos/`, `figuras/`,
-    /// `observacoes-conversao.md` e `documento.pdf`.
+    /// `observacoes-conversao.typ` e `documento.pdf`.
     pub pasta_saida: PathBuf,
     pub modo: Modo,
     pub gerar_pdf: bool,
@@ -43,7 +43,7 @@ pub struct Opcoes {
 pub struct Resultado {
     pub typ: PathBuf,
     pub pdf: Option<PathBuf>,
-    /// `observacoes-conversao.md`.
+    /// `observacoes-conversao.pdf` (ou `.typ`, sem PDF).
     pub observacoes: PathBuf,
     pub sugestoes: Vec<Sugestao>,
     pub avisos: Vec<String>,
@@ -279,7 +279,7 @@ fn separar_capitulos(typ: &str, separar: bool) -> (String, Vec<(String, String)>
                 let slug = slug.trim_end_matches('-');
                 let nome = format!("capitulos/{:02}-{}.typ", capitulos.len() + 1, if slug.is_empty() { "capitulo" } else { slug });
                 principal += &format!("#include \"{nome}\"\n");
-                capitulos.push((nome, format!("// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.md\n{imports}")));
+                capitulos.push((nome, format!("// Incluído por documento.typ. Observações da conversão: ../observacoes-conversao.typ\n{imports}")));
                 no_capitulo = true;
             }
             continue;
@@ -394,7 +394,7 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     let corpo = pandoc::write_typst(&doc)?;
 
     let cabecalho = "// Observações da conversão (citações, referências, figuras...): veja\n\
-                     // observacoes-conversao.md. Cada uma tem um número (W2T-0001...), repetido\n\
+                     // observacoes-conversao.typ. Cada uma tem um número (W2T-0001...), repetido\n\
                      // num comentário logo acima do ponto a conferir.\n";
     let completo = format!("{cabecalho}{preambulo}{corpo}");
     let separar = matches!(&op.modo, Modo::Abnt { tipo, .. } if *tipo != TipoAbnt::Artigo);
@@ -430,7 +430,14 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     for (nome, conteudo) in obs::numerar(&pasta, arquivos, &origem)? {
         std::fs::write(pasta.join(nome), conteudo)?;
     }
-    let observacoes = pasta.join("observacoes-conversao.md");
+    // E em PDF, para ler direto (o app abre este).
+    let mut observacoes = pasta.join("observacoes-conversao.typ");
+    if op.gerar_pdf {
+        let c = compile::compilar(&pasta, &observacoes)?;
+        let caminho = pasta.join("observacoes-conversao.pdf");
+        std::fs::write(&caminho, c.pdf)?;
+        observacoes = caminho;
+    }
     let paginas = documento.as_ref().map_or(0, |d| d.pages().len());
 
     Ok(Resultado { typ, pdf, observacoes, sugestoes, avisos, paginas, documento })
