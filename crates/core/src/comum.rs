@@ -58,6 +58,108 @@ pub fn inferir_titulos(blocks: &mut [Value]) -> usize {
     n
 }
 
+/// Tabela "desenhada" no Word com espaços ou tabulações (o pandoc entrega
+/// cada linha como parágrafo): logo abaixo da legenda "Tabela N", linhas que
+/// terminam com o mesmo número de valores numéricos ("16-20 anos 81 36,7")
+/// viram tabela de verdade (NBR 14724 5.9). A primeira linha, de palavras,
+/// é o cabeçalho: as últimas palavras dão nome às colunas de números.
+pub fn tabelas_de_texto(blocks: Vec<Value>) -> Vec<Value> {
+    fn numero(w: &str) -> bool {
+        !w.is_empty() && w.chars().any(|c| c.is_ascii_digit()) && w.chars().all(|c| c.is_ascii_digit() || ",.%‰+-–".contains(c))
+    }
+    fn palavras(b: &Value) -> Option<Vec<String>> {
+        let b = so_paragrafo(b);
+        if !matches!(ast::tag(b), "Para" | "Plain") || ast::para_inlines(b)?.iter().any(|i| !matches!(ast::tag(i), "Str" | "Space" | "SoftBreak")) {
+            return None;
+        }
+        let ws: Vec<String> = ast::block_text(b)
+            .split_whitespace()
+            .map(|w| w.replace(['\u{AD}', '\u{200B}'], ""))
+            .filter(|w| !w.is_empty())
+            .collect();
+        (!ws.is_empty() && ws.len() <= 15).then_some(ws)
+    }
+    // Quantos valores numéricos no fim da linha (com texto antes deles).
+    fn numeros_no_fim(ws: &[String]) -> usize {
+        let k = ws.iter().rev().take_while(|w| numero(w)).count();
+        if k < ws.len() { k } else { 0 }
+    }
+    let mut out: Vec<Value> = Vec::new();
+    let mut i = 0;
+    while i < blocks.len() {
+        let leg = so_paragrafo(&blocks[i]);
+        let legenda = e_legenda(leg).or_else(|| legenda_sem_estilo(leg));
+        let de_tabela = legenda.as_deref().map_or(false, |l| matches!(l.split_whitespace().next().map(str::to_lowercase).as_deref(), Some("tabela" | "quadro")));
+        if de_tabela && !blocks.get(i + 1).map_or(false, |b| ast::tag(b) == "Table") {
+            let mut j = i + 1;
+            while j < blocks.len() && ast::tag(&blocks[j]) == "HorizontalRule" {
+                j += 1;
+            }
+            let cab = blocks.get(j).and_then(palavras).filter(|ws| numeros_no_fim(ws) == 0 && !ws.iter().any(|w| numero(w)));
+            let mut linhas: Vec<Vec<String>> = Vec::new();
+            let mut k = j + 1;
+            while k < blocks.len() {
+                match palavras(&blocks[k]) {
+                    Some(ws) if numeros_no_fim(&ws) > 0 && linhas.first().map_or(true, |l| numeros_no_fim(l) == numeros_no_fim(&ws)) => linhas.push(ws),
+                    _ => break,
+                }
+                k += 1;
+            }
+            let n = linhas.first().map_or(0, |l| numeros_no_fim(l));
+            if let Some(cab) = cab.filter(|c| linhas.len() >= 2 && c.len() > n) {
+                while k < blocks.len() && ast::tag(&blocks[k]) == "HorizontalRule" {
+                    k += 1;
+                }
+                let celula = |t: &str| {
+                    let mut inl = Vec::new();
+                    for (x, w) in t.split_whitespace().enumerate() {
+                        if x > 0 {
+                            inl.push(json!({"t": "Space"}));
+                        }
+                        inl.push(json!({"t": "Str", "c": w}));
+                    }
+                    json!([["", [], []], {"t": "AlignDefault"}, 1, 1, [{"t": "Plain", "c": inl}]])
+                };
+                let linha = |ws: &[String]| {
+                    let corte = ws.len() - n;
+                    let mut cs = vec![celula(&ws[..corte].join(" "))];
+                    cs.extend(ws[corte..].iter().map(|w| celula(w)));
+                    json!([["", [], []], cs])
+                };
+                let mut alinh = vec![json!([{"t": "AlignLeft"}, {"t": "ColWidthDefault"}])];
+                alinh.extend((0..n).map(|_| json!([{"t": "AlignRight"}, {"t": "ColWidthDefault"}])));
+                out.push(blocks[i].clone());
+                out.push(json!({"t": "Table", "c": [
+                    ["", [], []],
+                    [null, []],
+                    alinh,
+                    [["", [], []], [linha(&cab)]],
+                    [[["", [], []], 0, [], linhas.iter().map(|l| linha(l)).collect::<Vec<_>>()]],
+                    [["", [], []], []]
+                ]}));
+                i = k;
+                continue;
+            }
+        }
+        out.push(blocks[i].clone());
+        i += 1;
+    }
+    out
+}
+
+/// O parágrafo de dentro de um Div de estilo (borda, sombreado) com um
+/// parágrafo só; senão o próprio bloco.
+fn so_paragrafo(b: &Value) -> &Value {
+    if ast::tag(b) == "Div" {
+        if let Some([p]) = ast::content(b)[1].as_array().map(Vec::as_slice) {
+            if matches!(ast::tag(p), "Para" | "Plain") {
+                return p;
+            }
+        }
+    }
+    b
+}
+
 fn e_legenda(b: &Value) -> Option<String> {
     let estilo = ast::custom_style(b)?.to_lowercase();
     if !(estilo.contains("caption") || estilo.contains("legenda")) {
@@ -429,6 +531,31 @@ pub fn legendas(blocks: Vec<Value>) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tabela_desenhada_com_espacos() {
+        let p = |t: &str| {
+            let mut inl = Vec::new();
+            for (k, w) in t.split(' ').enumerate() {
+                if k > 0 {
+                    inl.push(serde_json::json!({"t": "Space"}));
+                }
+                inl.push(serde_json::json!({"t": "Str", "c": w}));
+            }
+            serde_json::json!({"t": "Para", "c": inl})
+        };
+        let v = super::tabelas_de_texto(vec![
+            p("Tabela 1 – Faixa etária"),
+            serde_json::json!({"t": "HorizontalRule"}),
+            p("Idade Quantidade Porcentagem"),
+            p("13-15 anos 26 12,8"),
+            p("Acima de 25 anos 33 9,8"),
+            p("Fonte: autores"),
+        ]);
+        assert_eq!(v.len(), 3);
+        assert_eq!(crate::ast::tag(&v[1]), "Table");
+        assert_eq!(v[1]["c"][2].as_array().unwrap().len(), 3);
+    }
+
     use super::*;
 
     #[test]

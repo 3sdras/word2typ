@@ -129,7 +129,8 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
             trocadas.join(", ")
         ));
     }
-    let mut blocos: Vec<Value> = comum::normalizar(doc["blocks"].as_array().cloned().unwrap_or_default());
+    let blocos: Vec<Value> = comum::normalizar(doc["blocks"].as_array().cloned().unwrap_or_default());
+    let mut blocos = comum::tabelas_de_texto(blocos);
     let inferidos = comum::inferir_titulos(&mut blocos);
     if inferidos > 0 {
         avisos.push(format!(

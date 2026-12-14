@@ -352,18 +352,26 @@ fn tabela_ibge(t: &Value) -> Vec<Value> {
 
     let mut out = Vec::new();
     // O recuo de primeira linha do texto ABNT não vale dentro das células.
-    // Tabela de muitas colunas (cronograma) usa as larguras do Word: em
-    // `auto`, a coluna de texto fica espremida entre as estreitas. As
-    // pequenas ficam em `auto`, do tamanho do conteúdo.
+    // Tabela de muitas colunas estreitas com uma larga de texto (cronograma):
+    // em `auto`, a coluna de texto fica espremida. Ela recebe a largura do
+    // Word; as estreitas ficam em `auto`, do tamanho do conteúdo.
     let larguras: Vec<f64> = colspecs.iter().filter_map(|cs| (ast::tag(&cs[1]) == "ColWidth").then(|| cs[1]["c"].as_f64()).flatten()).collect();
-    let colunas = if larguras.len() == ncols && ncols >= 6 {
-        let total: f64 = larguras.iter().sum();
-        let pct: Vec<String> = larguras.iter().map(|w| format!("{:.1}%", 100.0 * w / total.max(1.0))).collect();
-        format!("({})", pct.join(", "))
+    let mut ordenadas = larguras.clone();
+    ordenadas.sort_by(|a, b| a.total_cmp(b));
+    let mediana = ordenadas.get(ordenadas.len() / 2).copied().unwrap_or(0.0);
+    let colunas = if larguras.len() == ncols && ncols >= 6 && larguras.iter().any(|w| *w >= 3.0 * mediana) {
+        let cols: Vec<String> = larguras.iter().map(|w| if *w >= 3.0 * mediana { format!("{:.1}%", 100.0 * w) } else { "auto".into() }).collect();
+        format!("({})", cols.join(", "))
     } else {
         ncols.to_string()
     };
     let mut abre = format!("#[\n#set par(first-line-indent: 0pt)\n#tabela(\n  columns: {colunas},");
+    // Muitas colunas (cronograma de 24 meses): em 12 pt "Jan Fev Mar..." não
+    // cabem na largura do texto e se sobrepõem; letra de 10 pt e margem
+    // interna menor nas células.
+    if ncols >= 13 {
+        abre = abre.replacen("#tabela(", "#set text(size: 10pt)\n#tabela(\n  inset: (x: 2pt, y: 5pt),", 1);
+    }
     if aligns.iter().any(|a| *a != "auto") {
         abre.push_str(&format!("\n  align: ({},),", aligns.join(", ")));
     }

@@ -251,7 +251,7 @@ re!(RE_ACESSO, r"(?i)\s*acesso\s+em\s*:?\s*(\d{1,2})º?\s*(?:de\s+)?([a-zç]{3,9
 re!(RE_DOI, r"(?i)\s*doi\s*:\s*(?:https?://(?:dx\.)?doi\.org/)?(10\.\S+?)\.?(?:\s|$)");
 re!(RE_URL, r"https?://\S+");
 re!(RE_ANO, r"\b(1[5-9]\d\d|20\d\d)\b");
-re!(RE_LIVRO, r"^(?:(\d+)\s*(?:ª|º|a|st|nd|rd|th)?\s*\.?\s*ed\.\s*)?(?:\[?([^:\[\]]+?)\]?\s*:\s*([^,]+?)\s*,\s*)?(?:\[?c?\]?)?(\d{4})\.?(?:\s*(\d+)\s*p\.)?\s*$");
+re!(RE_LIVRO, r"^(?:(\d+(?:st|nd|rd|th)?)\s*(?:ª|º|a)?\s*\.?\s*ed\.\s*)?(?:\[?([^:\[\]]+?)\]?\s*:\s*([^,]+?)\s*,\s*)?(?:\[?c?\]?)?(\d{4})\.?(?:\s*(\d+)\s*p\.)?\s*$");
 re!(RE_TESE, r"(?i)(trabalho de conclus[ãa]o de curso|disserta[çc][ãa]o|tese|monografia)");
 re!(RE_PAGINAS_F, r"(?i)\b(\d+)\s*f\b\.?");
 re!(RE_DATA, r"(?i)^(?:(\d{1,2})\s+(?:de\s+)?)?(?:([a-zç]{3,9})\.?(?:\s*/\s*([a-zç]{3,9})\.?)?\s+(?:de\s+)?)?(\d{4})$");
@@ -576,6 +576,8 @@ fn com_titulo_em_negrito(a: &mut Analisada, resto: &str, tem_url: bool) -> bool 
         }
         a.tipo = if c.get(3).is_some() { "book" } else { "online" };
         if let Some(e) = c.get(1) {
+            // "4th": não numérico, o CSL escreve "4th ed." (NBR 6023 8.6:
+            // a edição na língua do documento); "2ª" vira "2. ed.".
             a.campo("edition", e.as_str());
         }
         if let Some(l) = c.get(2) {
