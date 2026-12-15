@@ -305,13 +305,14 @@ fn tirar_referencia(blocos: &mut Vec<Value>) -> Option<Value> {
         let t = ast::block_text(b);
         let t = t.trim();
         let primeira = t.split([',', ' ']).next().unwrap_or("");
-        let tipo = ["dissertação", "tese", "trabalho de conclusão", "monografia", "relatório", "thesis", "dissertation"]
+        let tipo = ["dissertação", "tese", "trabalho de conclusão", "trabalho final", "trabalho de final", "monografia", "relatório", "projeto de", "thesis", "dissertation"]
             .iter()
             .any(|k| t.to_lowercase().contains(k));
         primeira.chars().filter(|c| c.is_alphabetic()).count() >= 2
             && crate::caixa::toda_maiuscula(primeira)
             && t[primeira.len()..].starts_with(',')
-            && (t.contains(" f. ") || t.contains(" p. ") || t.contains(" f.,"))
+            // Folhas ("80 f.") ou, sem elas, o ano no fim ("Jataí, 2010.").
+            && (t.contains(" f. ") || t.contains(" p. ") || t.contains(" f.,") || t.trim_end_matches('.').rsplit([' ', ',']).next().is_some_and(|w| w.len() == 4 && w.chars().all(|c| c.is_ascii_digit())))
             && tipo
             && t.split_whitespace().count() <= 80
     })?;
@@ -1624,6 +1625,55 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
 /// Cabeçalho de formulário com estilo de título no Word ("SERVIÇO PÚBLICO
 /// FEDERAL", "UNIVERSIDADE FEDERAL DE GOIÁS" no topo de cada ficha) não é
 /// capítulo: vira parágrafo.
+/// "CAPÍTULO 2" sozinho, com o nome do capítulo no bloco seguinte: o rótulo
+/// sai (o abntyp numera) e o nome vira o título. Antes virava um capítulo
+/// vazio.
+fn rotulo_de_capitulo(blocks: Vec<Value>) -> Vec<Value> {
+    let rotulo = |b: &Value| {
+        let t = ast::block_text(b).to_lowercase();
+        let ws: Vec<&str> = t.split_whitespace().collect();
+        ws.len() == 2
+            && matches!(ws[0], "capítulo" | "capitulo")
+            && (ws[1].chars().all(|c| c.is_ascii_digit()) || ws[1].chars().all(|c| matches!(c, 'i' | 'v' | 'x' | 'l')))
+    };
+    let mut out: Vec<Value> = Vec::with_capacity(blocks.len());
+    let mut it = blocks.into_iter().peekable();
+    while let Some(b) = it.next() {
+        if matches!(ast::tag(&b), "Header" | "Para" | "Plain") && rotulo(&b) {
+            match it.peek() {
+                Some(p) if ast::header_level(p).is_some() => continue,
+                Some(p) if matches!(ast::tag(p), "Para" | "Plain") && (1..=15).contains(&ast::block_text(p).split_whitespace().count()) => {
+                    let p = it.next().unwrap();
+                    let mut c = Vec::new();
+                    for x in ast::para_inlines(&p).cloned().unwrap_or_default() {
+                        if ast::tag(&x) == "Strong" { c.extend(ast::content(&x).as_array().cloned().unwrap_or_default()) } else { c.push(x) }
+                    }
+                    out.push(serde_json::json!({"t": "Header", "c": [ast::header_level(&b).unwrap_or(1), ["", [], []], c]}));
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        out.push(b);
+    }
+    out
+}
+
+/// Referência do próprio trabalho ("SILVA, Ana; SOUZA, João. Título. 2010.
+/// 80 f. Trabalho de Conclusão de Curso..."), que o Word põe junto da ficha
+/// ou da ficha de identificação do estágio, fora do resumo.
+fn referencia_do_trabalho(b: &Value, exige_ano: bool) -> bool {
+    let t = ast::block_text(b);
+    let t = t.trim();
+    let baixo = t.to_lowercase();
+    let sobrenome = t.split(',').next().unwrap_or("");
+    sobrenome.chars().count() >= 3
+        && sobrenome.chars().all(|c| c.is_uppercase() || c == ' ' || c == '-')
+        && sobrenome.split_whitespace().count() <= 3
+        && (!exige_ano || t.split(|c: char| !c.is_ascii_digit()).any(|d| d.len() == 4))
+        && ["trabalho de", "trabalho final", "relatório", "monografia", "dissertação", "tese (", "projeto de", "estágio"].iter().any(|k| baixo.contains(k))
+}
+
 fn cabecalho_de_formulario(blocks: Vec<Value>) -> Vec<Value> {
     // "REFERÊNCIAS" num parágrafo sem estilo de título (o resto do Word tem
     // títulos): vira título, para a lista ser reconhecida.
@@ -1849,7 +1899,7 @@ pub fn montar(
         ));
     }
     let blocks = limpar(desembrulhar(blocks), &mut rel);
-    let blocks = ajustar_niveis(promover_marcos(cabecalho_de_formulario(blocks)));
+    let blocks = ajustar_niveis(promover_marcos(cabecalho_de_formulario(rotulo_de_capitulo(blocks))));
 
     // Divide em seções de nível 1.
     let primeiro_h1 = blocks.iter().position(|b| ast::header_level(b) == Some(1));
@@ -1859,6 +1909,7 @@ pub fn montar(
     };
     let da_capa = dados_da_capa(antes);
     let titulo_repetido = da_capa.titulo.is_some();
+    let sobrenomes: Vec<String> = da_capa.autores.iter().filter_map(|a| a.split_whitespace().last().map(|s| s.to_uppercase())).collect();
     let texto_da_capa: String = antes.iter().map(|b| ast::block_text(b).split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase() + "\n").collect();
     // Título das propriedades do Word: vale se também está escrito na capa
     // ou se a capa não tem título repetido; senão (trabalho antigo
@@ -1872,7 +1923,13 @@ pub fn montar(
         texto_da_capa.contains(&inicio)
     });
     let mut meta = meta.clone();
-    if (na_capa || !titulo_repetido) && meta.titulo.as_ref().map_or(true, |x| x.trim().is_empty()) {
+    if (na_capa || !titulo_repetido) && meta.titulo.as_ref().map_or(true, |x| x.trim().is_empty()) && titulo_arquivo.is_some() {
+        if !na_capa {
+            rel.avisos.push(format!(
+                "Título não encontrado na capa do Word; usei o das propriedades do arquivo (\"{}\"), que pode ser de outro trabalho. Confira.",
+                titulo_arquivo.as_deref().unwrap_or("")
+            ));
+        }
         meta.titulo = titulo_arquivo;
     }
     let meta = &meta;
@@ -1983,6 +2040,23 @@ pub fn montar(
                 Especial::Apendice(..) | Especial::Anexo(..) | Especial::Divisoria => pos_refs = Some(texto.len()),
                 Especial::Normal => texto_depois_das_refs = true,
                 _ => {}
+            }
+        }
+        // No resumo ela fica: a NBR 6028 permite a referência antes do texto.
+        let pre_textual = matches!(classe, Especial::Agradecimentos | Especial::Dedicatoria | Especial::Epigrafe);
+        // No texto (ficha de identificação do estágio), só se começar pelo
+        // sobrenome de um dos autores da capa.
+        let do_autor = |b: &Value| {
+            let t = ast::block_text(b).trim().to_uppercase();
+            sobrenomes.iter().any(|s| t.starts_with(&format!("{s},")))
+        };
+        if pre_textual || matches!(classe, Especial::Normal) {
+            let antes = conteudo.len();
+            conteudo.retain(|b| !((pre_textual && referencia_do_trabalho(b, true)) || (do_autor(b) && referencia_do_trabalho(b, false))));
+            if conteudo.len() < antes {
+                rel.avisos.push(
+                    "A referência do próprio trabalho (\"SOBRENOME, Nome. Título. Ano. Trabalho de...\") estava junto dos elementos pré-textuais e foi retirada: o abntyp monta capa e folha de rosto com esses dados. Se for a ficha catalográfica, ela vem da biblioteca.".into(),
+                );
             }
         }
         match classe {
@@ -2198,8 +2272,11 @@ pub fn montar(
         } else if !da_capa.autores.is_empty() {
             meta.autor = Some(da_capa.autores.join("\n"));
             aproveitados.push("autor");
-        } else {
-            meta.autor = autor_arquivo;
+        } else if let Some(a) = autor_arquivo.filter(|a| !a.chars().any(|c| c == '@' || c.is_ascii_digit())) {
+            rel.avisos.push(format!(
+                "Autor não encontrado na capa do Word; usei o das propriedades do arquivo (\"{a}\"), que costuma ser quem salvou o arquivo. Confira."
+            ));
+            meta.autor = Some(a);
         }
     }
     for (campo, valor, nome) in [
@@ -2253,6 +2330,9 @@ pub fn montar(
         if valor.is_none() {
             rel.avisos.push(format!("Campo \"{campo}\" não informado: a capa ficará incompleta."));
         }
+    }
+    if m.ano.is_none() {
+        rel.avisos.push(format!("Ano não encontrado na capa do Word: a capa sai com o ano atual ({}). Confira.", ano_atual()));
     }
     let ano = m.ano.unwrap_or_else(ano_atual);
     let autores = m.autores.clone();
