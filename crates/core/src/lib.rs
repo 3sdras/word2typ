@@ -379,7 +379,7 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
         ));
     }
     let props = docx::propriedades(&entrada);
-    let titulo_docx = meta_texto(&doc["meta"], "title").or(props.titulo);
+    let titulo_docx = meta_texto(&doc["meta"], "title").or(props.titulo.clone());
     // Autor de uma palavra só ("ICET", "Usuário") é quem criou o modelo, não o autor.
     let autor_docx = meta_texto(&doc["meta"], "author").or(props.autor).filter(|a| a.split_whitespace().count() >= 2);
 
@@ -402,9 +402,11 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
         }
         Modo::Abnt { tipo, meta, fonte } => {
             let versao = compile::versao_embutida("abntyp").context("abntyp não está embutido")?;
+            // Parágrafo com estilo Título no Word vale; o título das
+            // propriedades do arquivo só se a capa não tiver um.
             let mut m = meta.clone();
-            m.titulo = m.titulo.or(titulo_docx);
-            let (b, rel) = abnt::montar(blocos, *tipo, &m, fonte, &versao, autor_docx);
+            m.titulo = m.titulo.or(meta_texto(&doc["meta"], "title"));
+            let (b, rel) = abnt::montar(blocos, *tipo, &m, fonte, &versao, autor_docx, props.titulo.clone());
             avisos.extend(rel.avisos);
             if let Some(bib) = rel.bib {
                 std::fs::write(pasta.join("referencias.bib"), bib)?;

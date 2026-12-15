@@ -20,15 +20,41 @@ pub fn inferir_titulos(blocks: &mut [Value]) -> usize {
     if blocks.iter().any(|b| ast::header_level(b).is_some()) {
         return 0;
     }
+    // A capa e a folha de rosto feitas à mão (em negrito) não viram títulos:
+    // começa depois da última linha de ano ("Dez. 2010") do topo.
+    let topo = blocks.len().min(40);
+    let instituicao = |b: &Value| {
+        let t = ast::block_text(b).trim().to_lowercase();
+        ["universidade", "faculdade", "centro universitário", "instituto federal"].iter().any(|i| t.starts_with(i))
+    };
+    let inicio = blocks[..topo]
+        .iter()
+        .rposition(|b| crate::abnt::ano_da_linha(ast::block_text(b).trim()).is_some())
+        .filter(|&i| blocks[..i].iter().any(instituicao))
+        .map_or(0, |i| i + 1);
     let mut n = 0;
-    for b in blocks.iter_mut() {
+    for b in blocks.iter_mut().skip(inicio) {
+        // Título com borda no Word: um parágrafo só dentro do Div da borda.
+        // (Não no topo: lá costuma ser o nome do periódico ou o título.)
+        if n > 0 && ast::tag(b) == "Div" && ast::div_blocks(b).len() == 1 && ast::tag(&ast::div_blocks(b)[0]) == "Para" {
+            let p = ast::div_blocks(b)[0].clone();
+            if ast::para_inlines(&p).is_some_and(|i| so_negrito(i)) && ast::block_text(&p).split_whitespace().count() <= 12 {
+                *b = p;
+            }
+        }
         let Some(inl) = ast::para_inlines(b) else { continue };
         if !so_negrito(inl) {
             continue;
         }
         let texto = ast::block_text(b).trim().to_string();
         let palavras = texto.split_whitespace().count();
-        if palavras == 0 || palavras > 12 || texto.ends_with(['.', ',', ';']) {
+        // Banca da folha de aprovação ("Prof(a). Dr. Nome") não é título.
+        if palavras == 0 || palavras > 12 || texto.ends_with(['.', ',', ';']) || texto.to_lowercase().starts_with("prof")
+            // Linha de sumário feito à mão ("INTRODUÇÃO 15").
+            || (palavras >= 2 && texto.split_whitespace().last().is_some_and(|w| w.chars().all(|c| c.is_ascii_digit())))
+            || texto.contains("....")
+            || texto.contains('…')
+        {
             continue;
         }
         let letras: Vec<char> = texto.chars().filter(|c| c.is_alphabetic()).collect();
@@ -620,8 +646,17 @@ pub fn quebrar_palavras_longas(v: &mut Value) {
                     }
                 }
             }
-            // Código, fórmulas e Typst cru ficam como estão.
-            Some("Code" | "CodeBlock" | "Math" | "RawInline" | "RawBlock") => {}
+            // Radical vazio do Word (√ com o número digitado fora dele):
+            // `sqrt()` não compila no Typst; `\surd 8` vira `sqrt(8)`.
+            Some("Math") => {
+                if let Some(Value::Array(c)) = o.get_mut("c") {
+                    if let Some(t) = c.get(1).and_then(Value::as_str).filter(|t| t.contains("\\sqrt{}")) {
+                        c[1] = Value::String(t.replace("\\sqrt{}", "\\surd "));
+                    }
+                }
+            }
+            // Código e Typst cru ficam como estão.
+            Some("Code" | "CodeBlock" | "RawInline" | "RawBlock") => {}
             Some("Link" | "Image") => {
                 if let Some(Value::Array(c)) = o.get_mut("c") {
                     c.iter_mut().take(2).for_each(quebrar_palavras_longas);

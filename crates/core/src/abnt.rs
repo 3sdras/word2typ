@@ -110,7 +110,10 @@ pub fn sem_numeracao(titulo: &str) -> (usize, String) {
         }
     } else if let Some(w) = ws.first() {
         let core = w.trim_end_matches(['.', ')', '-', '–']);
-        if ws.len() > 1 && !core.is_empty() && core.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        // Romano com pontuação ("V.", "IV -", "II)"); "I" sozinho é palavra.
+        let romano = core.len() < w.len() || ws.get(1).is_some_and(|w| matches!(*w, "-" | "–" | "—"));
+        let romano = romano && !core.is_empty() && core.len() <= 5 && core.chars().all(|c| matches!(c, 'I' | 'V' | 'X'));
+        if ws.len() > 1 && !core.is_empty() && (romano || core.chars().all(|c| c.is_ascii_digit() || c == '.')) {
             n = 1;
             if ws.get(1).map_or(false, |w| matches!(*w, "-" | "–" | "—")) {
                 n = 2;
@@ -151,7 +154,7 @@ fn classificar(titulo: &str) -> Especial {
             return Especial::Agradecimentos
         }
         "dedicatória" | "dedicatoria" | "dedicatorias" => return Especial::Dedicatoria,
-        "referências" | "referencias" | "referências bibliográficas" | "referencias bibliograficas" | "referencias bibliográficas"
+        "referências" | "referencias" | "referência" | "referencia" | "referências bibliográficas" | "referencias bibliograficas" | "referencias bibliográficas"
         | "bibliografia" | "bibliografía" | "bibliografia consultada" | "referências consultadas" | "references" | "bibliography" => {
             return Especial::Referencias
         }
@@ -1021,6 +1024,10 @@ struct DadosDaCapa {
     autores_artigo: Vec<(String, Option<String>)>,
     submissao: Option<String>,
     aceite: Option<String>,
+    /// Ano da capa ("2018", "Nov. 2010").
+    ano: Option<i32>,
+    /// Nomes que se repetem na capa e na folha de rosto.
+    autores: Vec<String>,
 }
 
 /// Folha de aprovação encontrada no Word.
@@ -1234,7 +1241,8 @@ fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
         }
     }
     let inicios = [
-        "trabalho de conclusão", "monografia", "dissertação", "tese ", "projeto de pesquisa", "relatório",
+        "trabalho de conclusão", "trabalho de final de curso", "trabalho final de curso", "monografia", "dissertação", "tese ",
+        "projeto de pesquisa", "projeto de prestação", "projeto de estágio", "relatório",
     ];
     let todos: Vec<String> = textos.iter().map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
     for t in textos {
@@ -1288,7 +1296,9 @@ fn dados_da_capa(blocos: &[Value]) -> DadosDaCapa {
             let n = t.split_whitespace().count();
             let todo_negrito = inl.iter().any(|x| ast::tag(x) == "Strong")
                 && inl.iter().all(|x| matches!(ast::tag(x), "Strong" | "Space" | "SoftBreak" | "LineBreak" | "Span"));
-            let ok = (2..=30).contains(&n) && !t.ends_with('.') && !rotulo_antes_de_dois_pontos(&t) && (!negrito || todo_negrito);
+            let b = t.to_lowercase();
+            let instituicao = INSTITUICOES.iter().chain(UNIDADES).chain(CURSOS).any(|i| b.starts_with(i));
+            let ok = (2..=30).contains(&n) && !t.ends_with('.') && !rotulo_antes_de_dois_pontos(&t) && !instituicao && (!negrito || todo_negrito);
             ok.then_some(t)
         };
         d.titulo_artigo = blocos.iter().find_map(|b| curto(b, true)).or_else(|| blocos.iter().find_map(|b| curto(b, false)));
@@ -1441,13 +1451,30 @@ fn rotulo_antes_de_dois_pontos(l: &str) -> bool {
         .any(|k| antes.contains(k))
 }
 
+/// Linha do ano da capa: "2018", "Nov. 2010", "Dezembro de 2014".
 fn eh_ano_(l: &str) -> bool {
-    l.len() == 4 && l.chars().all(|c| c.is_ascii_digit())
+    ano_da_linha(l).is_some()
+}
+
+pub(crate) fn ano_da_linha(l: &str) -> Option<i32> {
+    let ws: Vec<&str> = l.split(|c: char| c.is_whitespace() || c == '/').filter(|w| !w.is_empty()).collect();
+    let ult = *ws.last()?;
+    let ano = (ult.len() == 4 && ult.chars().all(|c| c.is_ascii_digit())).then(|| ult.parse::<i32>().ok()).flatten()?;
+    let meses = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+    let antes_ok = match ws.len() {
+        1 => true,
+        2 | 3 => {
+            let m = ws[0].to_lowercase();
+            meses.iter().any(|x| m.starts_with(x)) && ws[1..ws.len() - 1].iter().all(|w| *w == "de")
+        }
+        _ => false,
+    };
+    (antes_ok && (1900..2100).contains(&ano)).then_some(ano)
 }
 
 const INSTITUICOES: &[&str] = &["universidade", "centro universitário", "faculdade", "instituto federal"];
-const UNIDADES: &[&str] = &["instituto", "faculdade", "centro", "escola", "departamento", "unidade", "campus", "câmpus"];
-const CURSOS: &[&str] = &["curso", "programa", "licenciatura", "bacharelado", "mestrado", "doutorado"];
+const UNIDADES: &[&str] = &["instituto", "faculdade", "centro", "escola", "departamento", "unidade", "campus", "câmpus", "regional", "coordenação"];
+const CURSOS: &[&str] = &["curso", "programa", "licenciatura", "bacharelado", "mestrado", "doutorado", "estágio"];
 
 /// Da capa feita à mão: instituição, unidade e curso (linhas do topo) e o
 /// título, que se repete na capa e na folha de rosto.
@@ -1487,7 +1514,8 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
     }
     // Título: linha que aparece mais de uma vez (capa e folha de rosto) e não
     // é instituição, local, ano, campo de modelo ou rótulo.
-    let eh_ano = |l: &str| l.len() == 4 && l.chars().all(|c| c.is_ascii_digit());
+    let eh_ano = eh_ano_;
+    d.ano = linhas.iter().find_map(|l| ano_da_linha(l.trim()));
     let mut cont: Vec<(String, usize, usize)> = Vec::new(); // (linha, vezes, posição)
     for (i, l) in linhas.iter().enumerate() {
         let l = l.trim();
@@ -1497,7 +1525,8 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
             || n > 25
             || eh_ano(l)
             || l.starts_with('[')
-            || ["orientador", "coorientador", "prof", "supervisor"].iter().any(|p| b.starts_with(p))
+            || l.starts_with('(')
+            || ["orientador", "coorientador", "prof", "supervisor", "nome "].iter().any(|p| b.starts_with(p))
             || (l.contains(':') && !l.ends_with(':') && rotulo_antes_de_dois_pontos(l))
             || usadas.contains(&b)
             || comeca(l, INSTITUICOES)
@@ -1514,12 +1543,23 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
     }
     // Primeira linha repetida que não parece nome de pessoa; "Título:" junta
     // a linha seguinte como subtítulo.
+    // Nome de pessoa: em CAIXA ALTA, ou com cada palavra em maiúscula
+    // ("Henrique Bernardes da Silva").
     let nome_de_pessoa = |l: &str| {
         let ws: Vec<&str> = l.split_whitespace().collect();
-        ws.len() <= 6
-            && crate::caixa::toda_maiuscula(l)
+        let conectivo = |w: &str| ["da", "de", "do", "das", "dos", "e"].contains(&w);
+        (2..=7).contains(&ws.len())
+            && (crate::caixa::toda_maiuscula(l)
+                || ws.iter().all(|w| conectivo(w) || w.chars().next().is_some_and(|c| c.is_uppercase())))
             && ws.iter().all(|w| w.chars().all(|c| c.is_alphabetic()))
-            && !ws.iter().any(|w| w.chars().count() > 3 && ["relatório", "trabalho", "projeto", "proposta", "estudo", "ensino"].contains(&w.to_lowercase().as_str()))
+            && !ws.iter().any(|w| {
+                [
+                    "relatório", "trabalho", "projeto", "proposta", "estudo", "ensino", "matemática", "educação", "escola", "nome", "autor",
+                    "autora", "aluno", "aluna", "ano", "entrega", "defesa", "banca", "examinadora", "produto", "técnico", "engenharia",
+                    "resultados", "esperados", "título", "subtítulo", "data", "local", "cidade", "mês", "sobrenome", "orientador",
+                ]
+                .contains(&w.to_lowercase().as_str())
+            })
     };
     // Linha repetida seguida do ano é o local da capa ("SÃO PAULO" / "2024").
     let antes_do_ano = |pos: usize| linhas.get(pos + 1).map_or(false, |l| eh_ano_(l.trim()) || l.trim().eq_ignore_ascii_case("[ano]"));
@@ -1531,14 +1571,107 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
     let local = d.local.clone().unwrap_or_default().to_lowercase();
     let repetidas: Vec<&(String, usize, usize)> =
         cont.iter().filter(|c| c.1 >= 2 && c.0.to_lowercase() != local && !antes_do_ano(c.2)).collect();
-    if let Some(c) = repetidas.iter().find(|c| !nome_de_pessoa(&c.0) || c.0.ends_with(':')) {
+    // Título quebrado em duas linhas, as duas repetidas na folha de rosto
+    // ("O ENSINO DE TRIGONOMETRIA UTILIZANDO" / "MATERIAL CONCRETO").
+    let igual = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
+    let continuacao = |c: &(String, usize, usize)| -> Option<String> {
+        let prox = linhas.get(c.2 + 1)?;
+        let outra = (c.2 + 1..linhas.len()).find(|&j| igual(&linhas[j], &c.0))?;
+        let maiusc = crate::caixa::toda_maiuscula;
+        (maiusc(&c.0) && maiusc(prox) && !igual(prox, &c.0) && repetidas.iter().any(|r| igual(&r.0, prox)) && linhas.get(outra + 1).is_some_and(|l| igual(l, prox)))
+            .then(|| prox.trim().to_string())
+    };
+    let escolhido = repetidas.iter().find(|c| !nome_de_pessoa(&c.0) || c.0.ends_with(':')).copied();
+    let segunda = escolhido.and_then(|c| continuacao(c));
+    // Autores: nomes que se repetem na capa e na folha de rosto.
+    // Só numa capa de verdade (com ano e instituição ou local); a linha
+    // seguida do ano em algum lugar é o local ("São Paulo" / "2021").
+    let seguida_do_ano = |l: &str| linhas.windows(2).any(|w| igual(&w[0], l) && eh_ano_(w[1].trim()));
+    let capa = d.ano.is_some() && (d.instituicao.is_some() || d.local.is_some());
+    d.autores = repetidas
+        .iter()
+        .filter(|c| capa && nome_de_pessoa(&c.0) && !seguida_do_ano(&c.0) && segunda.as_deref().map_or(true, |s| !igual(s, &c.0)))
+        .map(|c| c.0.clone())
+        .collect();
+    if let Some(c) = escolhido {
         if let Some(tit) = c.0.strip_suffix(':') {
             d.titulo = Some(tit.trim().to_string());
             d.subtitulo = linhas.get(c.2 + 1).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        } else if let Some(s) = segunda {
+            d.titulo = Some(format!("{} {}", c.0, s));
         } else {
             d.titulo = Some(c.0.clone());
         }
     }
+    // Capa feita à mão com o título escrito diferente na folha de rosto
+    // ("MÁGICA" / "MÁGICAS"): a primeira linha do topo que não é
+    // instituição, curso, nome, local, ano ou rótulo.
+    if d.titulo.is_none() && !d.autores.is_empty() {
+        d.titulo = linhas.iter().take(12).map(|l| l.trim()).find(|l| {
+            let n = l.split_whitespace().count();
+            (3..=25).contains(&n)
+                && !usadas.contains(&l.to_lowercase())
+                && !comeca(l, INSTITUICOES)
+                && !comeca(l, UNIDADES)
+                && !comeca(l, CURSOS)
+                && !nome_de_pessoa(l)
+                && !eh_ano(l)
+                && !l.starts_with('[')
+        }).map(String::from);
+    }
+}
+
+/// Cabeçalho de formulário com estilo de título no Word ("SERVIÇO PÚBLICO
+/// FEDERAL", "UNIVERSIDADE FEDERAL DE GOIÁS" no topo de cada ficha) não é
+/// capítulo: vira parágrafo.
+fn cabecalho_de_formulario(blocks: Vec<Value>) -> Vec<Value> {
+    // "REFERÊNCIAS" num parágrafo sem estilo de título (o resto do Word tem
+    // títulos): vira título, para a lista ser reconhecida.
+    let tem_refs = blocks.iter().any(|b| ast::header_level(b).is_some() && matches!(classificar(&sem_numeracao(&ast::block_text(b)).1), Especial::Referencias));
+    let tem_titulos = blocks.iter().any(|b| ast::header_level(b).is_some());
+    // Só se até o próximo título vierem só parágrafos (a lista); figura ou
+    // tabela no meio é sinal de que apêndices sem título vêm junto.
+    let so_texto_ate_titulo = |i: usize| {
+        blocks[i + 1..].iter().take_while(|b| ast::header_level(b).is_none()).all(|b| matches!(ast::tag(b), "Para" | "Plain" | "Div"))
+    };
+    let alvo: Vec<bool> = (0..blocks.len())
+        .map(|i| {
+            let b = &blocks[i];
+            tem_titulos
+                && !tem_refs
+                && matches!(ast::tag(b), "Para" | "Plain")
+                && ast::block_text(b).split_whitespace().count() <= 4
+                && matches!(classificar(&sem_numeracao(&ast::block_text(b)).1), Especial::Referencias)
+                && so_texto_ate_titulo(i)
+        })
+        .collect();
+    let blocks: Vec<Value> = blocks
+        .into_iter()
+        .zip(alvo)
+        .map(|(b, refs)| {
+            if refs {
+                let inl: Vec<Value> = ast::para_inlines(&b).cloned().unwrap_or_default();
+                let mut c = Vec::new();
+                for x in inl {
+                    if ast::tag(&x) == "Strong" { c.extend(ast::content(&x).as_array().cloned().unwrap_or_default()) } else { c.push(x) }
+                }
+                serde_json::json!({"t": "Header", "c": [1, ["", [], []], c]})
+            } else {
+                b
+            }
+        })
+        .collect();
+    blocks
+        .into_iter()
+        .map(|b| {
+            let t = ast::block_text(&b).trim().to_lowercase();
+            if ast::header_level(&b).is_some() && (t.starts_with("serviço público federal") || INSTITUICOES.iter().any(|i| t.starts_with(i))) {
+                ast::para(ast::content(&b)[2].as_array().cloned().unwrap_or_default())
+            } else {
+                b
+            }
+        })
+        .collect()
 }
 
 /// Campos de modelo ainda não preenchidos: "[Nome do/a Estagiário/a]", "[Ano]".
@@ -1567,6 +1700,10 @@ fn campos_de_modelo(blocks: &[Value]) -> Vec<String> {
                 && !ignorar.contains(&baixo.as_str())
                 // Colchetes que são do texto, não do modelo: interpolação em
                 // citação, tradutor, tipo do documento na referência (APA).
+                // Chamada entre colchetes ("[SMULLYAN, 2000]") e palavra
+                // acrescentada a uma citação ("[porém]", "[deve ser]").
+                && !dentro.split(|c: char| !c.is_ascii_digit()).any(|d| d.len() == 4)
+                && !(dentro.chars().next().is_some_and(|c| c.is_lowercase()) && dentro.split_whitespace().count() <= 2)
                 && !["sic", "recurso eletrônico", "online", "on-line", "s.f", "n.d", "trad", "grifo", "tradução nossa", "tesis", "tese ", "dissertação", "vídeo", "video", "archivo", "mensagem"]
                     .iter()
                     .any(|p| baixo.starts_with(p))
@@ -1694,6 +1831,7 @@ pub fn montar(
     fonte: &str,
     versao_abntyp: &str,
     autor_arquivo: Option<String>,
+    titulo_arquivo: Option<String>,
 ) -> (Vec<Value>, RelatorioAbnt) {
     let mut rel = RelatorioAbnt::default();
     let modelo = campos_de_modelo(&blocks);
@@ -1711,7 +1849,7 @@ pub fn montar(
         ));
     }
     let blocks = limpar(desembrulhar(blocks), &mut rel);
-    let blocks = ajustar_niveis(promover_marcos(blocks));
+    let blocks = ajustar_niveis(promover_marcos(cabecalho_de_formulario(blocks)));
 
     // Divide em seções de nível 1.
     let primeiro_h1 = blocks.iter().position(|b| ast::header_level(b) == Some(1));
@@ -1720,6 +1858,24 @@ pub fn montar(
         None => (&blocks[..0], &blocks[..]),
     };
     let da_capa = dados_da_capa(antes);
+    let titulo_repetido = da_capa.titulo.is_some();
+    let texto_da_capa: String = antes.iter().map(|b| ast::block_text(b).split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase() + "\n").collect();
+    // Título das propriedades do Word: vale se também está escrito na capa
+    // ou se a capa não tem título repetido; senão (trabalho antigo
+    // reaproveitado, nome da universidade), fica o da capa.
+    let titulo_arquivo = titulo_arquivo.filter(|t| {
+        let b = t.to_lowercase();
+        !INSTITUICOES.iter().any(|i| b.starts_with(i))
+    });
+    let na_capa = titulo_arquivo.as_ref().is_some_and(|t| {
+        let inicio = t.split(|c: char| c.is_whitespace() || c == ':').filter(|w| !w.is_empty()).take(4).collect::<Vec<_>>().join(" ").to_lowercase();
+        texto_da_capa.contains(&inicio)
+    });
+    let mut meta = meta.clone();
+    if (na_capa || !titulo_repetido) && meta.titulo.as_ref().map_or(true, |x| x.trim().is_empty()) {
+        meta.titulo = titulo_arquivo;
+    }
+    let meta = &meta;
     // Capa e folha de rosto feitas no Word saem; mas texto corrido antes do
     // primeiro título (Word sem títulos no começo) é conteúdo e fica.
     let (antes, texto_sem_titulo) = match inicio_do_texto(antes) {
@@ -2017,7 +2173,7 @@ pub fn montar(
     // primeiro parágrafo e nomes com nota de rodapé ("Graduando...",
     // "Professor..., orientador do trabalho").
     let mut autor_da_capa: Option<String> = None;
-    if tipo != TipoAbnt::Artigo && da_capa.titulo.is_none() && !da_capa.autores_artigo.is_empty() {
+    if tipo != TipoAbnt::Artigo && da_capa.titulo.is_none() && da_capa.autores.is_empty() && !da_capa.autores_artigo.is_empty() {
         let primeiro = antes.iter().map(|b| ast::block_text(b).split_whitespace().collect::<Vec<_>>().join(" ")).find(|t| !t.is_empty());
         if primeiro.is_some() && primeiro == da_capa.titulo_artigo {
             da_capa.titulo = da_capa.titulo_artigo.take();
@@ -2038,6 +2194,9 @@ pub fn montar(
             aproveitados.push("autores");
         } else if let Some(a) = autor_da_capa {
             meta.autor = Some(a);
+            aproveitados.push("autor");
+        } else if !da_capa.autores.is_empty() {
+            meta.autor = Some(da_capa.autores.join("\n"));
             aproveitados.push("autor");
         } else {
             meta.autor = autor_arquivo;
@@ -2060,6 +2219,10 @@ pub fn montar(
             *campo = valor;
             aproveitados.push(nome);
         }
+    }
+    if meta.ano.is_none() && da_capa.ano.is_some() {
+        meta.ano = da_capa.ano;
+        aproveitados.push("ano");
     }
     if !aproveitados.is_empty() {
         rel.avisos.push(format!(
