@@ -12,12 +12,16 @@ use word2typ_core::{converter, Metadados, Modo, NivelCaixas, Opcoes, TipoAbnt};
 const AJUDA: &str = "\
 uso: word2typ <arquivo.docx> [opções]
 
-  --modo ferrmat|abnt        saída (padrão: ferrmat)
+  --modo ferrmat|abnt|word   saída (padrão: ferrmat); word gera um .docx novo na ABNT
   --saida <pasta>            pasta de saída (padrão: <nome>-typst ao lado do .docx)
   --sem-pdf                  só gera o .typ
 
 modo ferrmat:
   --caixas conservador|equilibrado|generoso   (padrão: equilibrado)
+
+modo word:
+  --fonte <nome>             fonte do texto (padrão: Times New Roman)
+  --saida <pasta>            padrão: ao lado do original, como <nome>-abnt.docx
 
 modo abnt:
   --tipo tcc|dissertacao|tese|academico|projeto|relatorio|artigo   (padrão: tcc)
@@ -100,6 +104,14 @@ fn executar() -> anyhow::Result<()> {
     }
 
     let entrada = entrada.ok_or_else(|| anyhow::anyhow!("informe o arquivo .docx"))?;
+    if modo == "word" {
+        let r = word2typ_core::word::converter_word(&entrada, saida.as_deref(), &fonte)?;
+        println!("Word: {}\n\nAvisos:", r.docx.display());
+        for a in &r.avisos {
+            println!("  - {a}");
+        }
+        return Ok(());
+    }
     let pasta_saida = saida.unwrap_or_else(|| {
         let nome = entrada.file_stem().unwrap_or_default().to_string_lossy();
         entrada.with_file_name(format!("{nome}-typst"))

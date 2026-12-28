@@ -56,6 +56,20 @@ Referências: as que seguem os padrões que o word2typ lê vão para `referencia
 
 `word2typ --help` lista todas as opções.
 
+### Saída para Word (`--modo word`)
+
+```sh
+word2typ tcc.docx --modo word
+```
+
+Gera um `.docx` **novo**, `tcc-abnt.docx`, ao lado do original, que não é alterado (se o nome já existir, sai `tcc-abnt-2.docx`). Não usa Typst nem pandoc: é uma cópia do Word com a formatação das normas (NBR 14724, 6024, 6023, 10520, 6027 e IBGE), então equações, desenhos e comentários continuam lá.
+
+- Página A4, margens 3/2 cm, fonte 12, entrelinha 1,5; número da página no alto à direita, só a partir do texto.
+- Títulos numerados pelo próprio Word (o número digitado sai); referências, apêndices e anexos centralizados, sem número.
+- Citação longa, legendas (acima, com travessão), fontes, notas de rodapé e referências com o espaçamento da norma. Tabela com legenda "Tabela" fica só com os traços do IBGE.
+- Tudo vira estilo ("ABNT Texto", "ABNT Citação longa"...), para continuar editando no Word.
+- Não refaz capa, folha de rosto, texto das referências nem "(continua)" em tabelas. O que convém conferir aparece nos avisos.
+
 ### Como o modo ABNT trata o Word
 
 - Tudo antes do primeiro título de nível 1 (capa e folha de rosto feitas à mão) é descartado: o abntyp gera os seus.

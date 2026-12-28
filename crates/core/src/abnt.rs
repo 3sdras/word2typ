@@ -71,7 +71,7 @@ pub struct RelatorioAbnt {
 }
 
 /// Seções do Word reconhecidas pelo título.
-enum Especial {
+pub(crate) enum Especial {
     Resumo,
     Abstract,
     /// Resumo numa terceira língua: título e rótulo das palavras-chave.
@@ -136,7 +136,7 @@ fn lista_gerada(t: &str) -> bool {
     t.split_whitespace().count() <= 8 && ITENS.iter().any(|i| resto.starts_with(i))
 }
 
-fn classificar(titulo: &str) -> Especial {
+pub(crate) fn classificar(titulo: &str) -> Especial {
     let t = normalizar(titulo);
     match t.as_str() {
         "resumo" => return Especial::Resumo,
@@ -874,7 +874,7 @@ fn inferir_titulos_numerados(blocks: Vec<Value>, n: &mut usize) -> Vec<Value> {
 
 /// Nível de título pelo nome de um estilo do Word feito pelo modelo:
 /// "Seção Primária" → 1 ... "Seção Quinária" → 5; "Título 2", "Heading 3" → 2, 3.
-fn nivel_do_estilo(estilo: &str) -> Option<usize> {
+pub(crate) fn nivel_do_estilo(estilo: &str) -> Option<usize> {
     let e = estilo.to_lowercase();
     let e = e.trim_end_matches(" char").trim();
     for (k, n) in [("primária", 1), ("primaria", 1), ("secundária", 2), ("secundaria", 2), ("terciária", 3), ("terciaria", 3), ("quaternária", 4), ("quaternaria", 4), ("quinária", 5), ("quinaria", 5)] {

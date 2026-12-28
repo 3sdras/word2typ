@@ -11,6 +11,8 @@ pub mod ferrmat;
 pub mod obs;
 pub mod pandoc;
 pub mod referencias;
+pub mod word;
+mod xml;
 
 use std::path::{Path, PathBuf};
 
