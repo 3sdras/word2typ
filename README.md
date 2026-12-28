@@ -37,8 +37,8 @@ word2typ apostila.docx --modo ferrmat --caixas equilibrado
 
 # dissertação no padrão ABNT
 word2typ dissertacao.docx --modo abnt --tipo dissertacao \
-  --instituicao "Universidade Federal de Jataí" --programa "PROFMAT" \
-  --local "Jataí" --orientador "Profa. Dra. Fulana" --rotulo-orientador Orientadora --fonte "Times New Roman"
+  --instituicao "Universidade Federal de Exemplo" --programa "Programa de Exemplo" \
+  --local "Cidade Exemplo" --orientador "Profa. Dra. Fulana de Tal" --rotulo-orientador Orientadora --fonte "Times New Roman"
 
 # fontes que o programa enxerga (para escolher a fonte ABNT)
 word2typ --listar-fontes

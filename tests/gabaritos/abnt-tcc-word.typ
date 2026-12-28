@@ -4,16 +4,16 @@
 // Gerado pelo word2typ. Modo: ABNT (Tcc).
 #import "@preview/abntyp:0.8.0": *
 #show: dados.with(
-  titulo: "Matemática recreativa",
-  subtitulo: "uma proposta didática",
-  autor: "Ana Maria dos Santos
-João Pedro da Silva",
+  titulo: "Título fictício",
+  subtitulo: "um trabalho de exemplo",
+  autor: "Fulana dos Exemplos
+Beltrano de Tal",
   instituicao: "Universidade Federal de Exemplo (UFE)",
   programa: "Licenciatura em Matemática",
   local: "Cidade – GO",
   ano: 2026,
   natureza: "Trabalho de Conclusão de Curso apresentado ao curso de Licenciatura em Matemática da Universidade Federal de Exemplo, como requisito para obtenção do título de Licenciada em Matemática.",
-  orientador: "Profa. Dra. Maria Souza",
+  orientador: "Profa. Dra. Sicrana de Tal",
   rotulo-orientador: "Orientadora",
   palavras-chave: ("Jogos", "Multiplicação", "Lúdico",),
 )
@@ -22,7 +22,7 @@ João Pedro da Silva",
 #folha-rosto()
 #folha-aprovacao(
   data: "10 de dezembro de 2026",
-  banca: ((nome: "Maria Souza", titulacao: "Profa. Dra.", funcao: "Orientadora e Presidente da Banca"), (nome: "", titulacao: "Prof. Ms.", funcao: "Professor Supervisor"), (nome: "", titulacao: "Prof. Dr.", funcao: "Professor Convidado"),),
+  banca: ((nome: "Sicrana de Tal", titulacao: "Profa. Dra.", funcao: "Orientadora e Presidente da Banca"), (nome: "", titulacao: "Prof. Ms.", funcao: "Professor Supervisor"), (nome: "", titulacao: "Prof. Dr.", funcao: "Professor Convidado"),),
 )
 #dedicatoria[
 Aos nossos pais, pelo apoio de sempre.
@@ -35,8 +35,8 @@ Este trabalho propõe o uso de jogos para o ensino da multiplicação nos anos i
 #sumario()
 #include "capitulos/01-introducao.typ"
 #include "capitulos/02-resultados.typ"
-// W2T-0001 [referência] "SILVA, A. Jogos na escola. São Paulo: Ática, 2020.": reconhecida, vai para referencias.bib como @silva2020; confira os campos lá e como saiu no PDF
-// W2T-0002 [referência] "SOUZA, M. Matemática lúdica. Rio de Janeiro: LTC, 2018.": reconhecida, vai para referencias.bib como @souza2018; confira os campos lá e como saiu no PDF
+// W2T-0001 [referência] "FULANO, A. Livro fictício. Cidade Exemplo: Editora Fictícia, 2020.": reconhecida, vai para referencias.bib como @fulano2020; confira os campos lá e como saiu no PDF
+// W2T-0002 [referência] "BELTRANO, M. Outro livro fictício. Cidade Exemplo: Editora Fictícia, 2018.": reconhecida, vai para referencias.bib como @beltrano2018; confira os campos lá e como saiu no PDF
 #abnt-bibliography(read("referencias.bib"), completa: true)
 #apendice("A", "Questionário")
 Escola Estadual Exemplo
@@ -45,7 +45,7 @@ Escola Estadual Exemplo
 
 REFERÊNCIAS:
 
-BRASIL. BNCC. 2018.
+FICTOLÂNDIA. Documento fictício. 2018.
 
 #anexo("A", "Teste inicial")
 Questão 1: calcule 8 × 9.

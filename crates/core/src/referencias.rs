@@ -14,8 +14,8 @@
 //! Só vira entrada `.bib` o que for reconhecido com segurança; o resto continua
 //! como texto, na mesma posição da lista, e o usuário recebe um aviso.
 //!
-//! Também liga as citações do texto às entradas: `(Santos, 2024, p. 11)` vira
-//! `#cite(<santos2024>, supplement: [p. 11])` e `Rocha (2009, p. 205)` vira
+//! Também liga as citações do texto às entradas: `(Fulano, 2024, p. 11)` vira
+//! `#cite(<fulano2024>, supplement: [p. 11])` e `Beltrano (2009, p. 205)` vira
 //! `#pag(<rocha2009>, "205")`, quando autoria e ano batem com uma única entrada.
 
 use crate::ast;
@@ -265,7 +265,7 @@ fn percorrer(i: &Value, b: &mut Bruta, em_negrito: bool) {
 
 #[derive(Debug, Default, Clone)]
 struct Analisada {
-    /// Autoria como escrita no Word ("SILVA, J."), para o "______." seguinte.
+    /// Autoria como escrita no Word ("FULANO, J."), para o "______." seguinte.
     autoria: String,
     /// Fica como escrita no Word (só autoria e ano reconhecidos).
     literal: bool,
@@ -320,7 +320,7 @@ re!(RE_ANO_G, r"(?:^|[\s\[,(c\-–])\[?c?(1[5-9]\d\d|20\d\d)([a-z])?\??\]?(?:[.,
 re!(RE_SD, r"(?i)\[?s\.\s?d\.\]?");
 re!(RE_AUTORES_VIRG, r"(\p{Lu}[\p{L}'’\-]+(?:\s\p{Lu}[\p{L}'’\-]+)*),\s*((?:\p{Lu}\.\s?-?\s?)+(?:\s?(?:de|da|do|dos|das)\b\.?)?)(?:,\s*|\s+e\s+|\s*&\s*|$)");
 re!(RE_ENTRADA_TITULO, r"^(?:(?:A|O|AS|OS|UM|UMA|THE|AN?)\s+)?\p{Lu}{2,}[\p{Lu}'\-]*\s+[\p{Ll}\d]");
-// Só "e" minúsculo: "FRANÇA E SILVA, M." é um sobrenome.
+// Só "e" minúsculo: "FULANO E BELTRANO, M." é um sobrenome.
 re!(RE_E_AUTOR, r"\s+e\s+(\p{Lu}{2,}[\p{Lu}\- ]*,)");
 re!(RE_E_AUTOR_INICIO, r"^e\s+\p{Lu}{2,}[\p{Lu}\- ]*,");
 re!(RE_RESPONSAVEL, r"(?i)\s*\((?:org|orgs|coord|coords|ed|eds|organizador|organizadores|organizadora|organizadoras|editor|editores)\.?\)\s*\.?$");
@@ -406,7 +406,7 @@ const JURISDICOES: &[&str] = &["brasil", "anonimo"];
 
 const PARTICULAS: &[&str] = &["da", "de", "do", "das", "dos", "e", "d'", "del", "della", "di", "van", "von", "la", "le"];
 
-/// Tenta ler uma lista de autores ("SILVA, João; SOUZA, M. A. et al").
+/// Tenta ler uma lista de autores ("FULANO, Exemplo; BELTRANO, M. A. et al").
 fn ler_autores(t: &str) -> Option<(Vec<Autor>, bool)> {
     // "(org.)" é tratado em `analisar`.
     let t = RE_RESPONSAVEL.replace(t.trim(), "");
@@ -419,12 +419,12 @@ fn ler_autores(t: &str) -> Option<(Vec<Autor>, bool)> {
             break;
         }
     }
-    // "SILVA, J.; et al." e "...; SOUZA, M." (lista cortada).
+    // "FULANO, J.; et al." e "...; BELTRANO, M." (lista cortada).
     let t = t.trim_end_matches([';', ',', ' ']).replace("; ...;", ";").replace("; …;", ";").to_string();
     if t.is_empty() || t.contains(NI) || t.contains(NF) {
         return None;
     }
-    // "ARAÚJO, M. S. T. e ABIB, M. L.": autores se separam por ";" (NBR 6023 8.1.1.1).
+    // "FULANO, M. S. T. e BELTRANO, M. L.": autores se separam por ";" (NBR 6023 8.1.1.1).
     let mut t = RE_E_AUTOR.replace_all(&t, "; $1").into_owned();
     // Fora da norma: "Robredo, J., Fernandes, M., Castro, F. de".
     if !t.contains(';') && t.matches(',').count() >= 2 {
@@ -451,7 +451,7 @@ fn ler_autores(t: &str) -> Option<(Vec<Autor>, bool)> {
             let pre = pre.trim().trim_end_matches('.');
             let letras: String = sob.chars().filter(|c| c.is_alphabetic()).collect();
             let palavras: Vec<&str> = pre.split_whitespace().collect();
-            // Fora da norma, sobrenome só com a inicial maiúscula ("Tarapanoff,
+            // Fora da norma, sobrenome só com a inicial maiúscula ("Fulano,
             // K."): aceito se os prenomes são só iniciais.
             let so_iniciais = !palavras.is_empty()
                 && palavras.iter().all(|w| {
@@ -515,7 +515,7 @@ const SUBORDINADOS: &[&str] = &[
     "prefeitura", "governo", "procuradoria", "universidade", "faculdade", "escola",
 ];
 
-/// "BRASIL, Ministério da Educação, Secretaria X. **Título**": os níveis da
+/// "FICTOLÂNDIA, Ministério dos Exemplos, Secretaria X. **Título**": os níveis da
 /// hierarquia se separam por ponto (NBR 6023 8.1.2).
 fn hierarquia_com_pontos(t: &str) -> String {
     let Some(v) = t.find(", ") else { return t.to_string() };
@@ -532,7 +532,7 @@ fn hierarquia_com_pontos(t: &str) -> String {
 
 /// Separa a autoria do resto. Devolve (autores, et al., resto).
 fn separar_autoria(t: &str) -> Option<(Vec<Autor>, bool, String)> {
-    // 1. A autoria vai até o negrito ("ONUCHIC, L. De La R. **Título**").
+    // 1. A autoria vai até o negrito ("FULANO, L. De La R. **Título**").
     if let Some(b) = t.find(NI) {
         let antes = t[..b].trim_end();
         if antes.ends_with(['.', ';']) {
@@ -546,7 +546,7 @@ fn separar_autoria(t: &str) -> Option<(Vec<Autor>, bool, String)> {
     let inicial = Regex::new(r"^\p{Lu}\.").unwrap();
     for (p, _) in t.match_indices(". ") {
         let resto = &t[p + 2..];
-        // ... nem um segundo autor ligado por "e" ("T. e ABIB, M.").
+        // ... nem um segundo autor ligado por "e" ("T. e BELTRANO, M.").
         if inicial.is_match(resto) || RE_E_AUTOR_INICIO.is_match(resto) {
             continue;
         }
@@ -567,7 +567,7 @@ re!(RE_AUTOR_DATA, r"^([^()]{2,250}?)\.?\s*\((\d{4}[a-z]?|[sS]\.\s?[fdFD]\.|n\.\
 re!(RE_SOBRENOME_APA, r"(?:^|,|&|\by\b|\be\b|\band\b)\s*([\p{Lu}][\p{L}'’\-]+(?:[ \-](?:[dD][aeiou]s?|del|van|von|[\p{Lu}][\p{L}'’\-]+))*)(?:\s\p{Lu}\.)?,\s*\p{Lu}(?:\.|$)");
 
 /// Referência no estilo autor-data (APA, comum em artigos e em trabalhos em
-/// espanhol): "Alonso, C. M., Gallego, D. J. & Homey, P. (1999). Título...".
+/// espanhol): "Fulano, C. M., Beltrano, D. J. & Sicrano, P. (1999). Título...".
 /// Fica como escrita no Word; autoria e ano servem para ligar as citações.
 fn autor_data(t: &str) -> Option<Analisada> {
     let c = RE_AUTOR_DATA.captures(t)?;
@@ -588,7 +588,7 @@ fn autor_data(t: &str) -> Option<Analisada> {
         return None;
     }
     if a.sobrenomes.is_empty() {
-        // Entidade: "Aiteco Consultores, SL." / "Ministerio de Educación."
+        // Entidade: "Empresa Ficticia, SL." / "Ministerio de Ejemplos."
         a.entidade = true;
         let nome = autoria.trim_end_matches(['.', ',']).split(", ").next().unwrap_or("").trim().to_string();
         a.sobrenomes.push(dobrar(&nome));
@@ -655,8 +655,8 @@ fn analisar(b: &Bruta) -> Option<Analisada> {
             Autor::Pessoa { sobrenome, prenomes } => {
                 let sob = caixa::nome(sobrenome);
                 a.sobrenomes.push(dobrar(&sob));
-                // "DE OLIVEIRA, Fábio": o CSL tomaria "De" por partícula e o
-                // poria no fim ("OLIVEIRA, Fábio De"); as chaves mantêm o
+                // "DE FULANO, Exemplo": o CSL tomaria "De" por partícula e o
+                // poria no fim ("FULANO, Exemplo De"); as chaves mantêm o
                 // sobrenome como o autor escreveu.
                 let primeira = sob.split_whitespace().next().unwrap_or("").to_lowercase();
                 if sob.contains(' ') && PARTICULAS.contains(&primeira.as_str()) {
@@ -667,7 +667,7 @@ fn analisar(b: &Bruta) -> Option<Analisada> {
             }
             Autor::Entidade(e) => {
                 let e = &RE_QUALIFICADOR.replace(e, "").to_string();
-                // "BRASIL. Ministério da Educação. **Título**": a hierarquia
+                // "FICTOLÂNDIA. Ministério dos Exemplos. **Título**": a hierarquia
                 // vai em `organization` (CSL authority), que o abntyp escreve
                 // depois do autor sem pôr em maiúsculas (NBR 6023 8.1.2).
                 let r = resto.to_lowercase();
@@ -692,7 +692,7 @@ fn analisar(b: &Bruta) -> Option<Analisada> {
         nomes.push("others".into());
     }
     a.autores_bib = nomes.join(" and ");
-    // "SILVA, J. (org.)": responsável pela obra, não autor.
+    // "FULANO, J. (org.)": responsável pela obra, não autor.
     if RE_RESPONSAVEL.is_match(&a.autoria) && !a.autores_bib.is_empty() {
         let eds = std::mem::take(&mut a.autores_bib);
         a.campo("editor", eds);
@@ -1040,9 +1040,9 @@ re!(RE_PAGINA, r"\bp\.(\d)");
 re!(RE_CIT_APUD, r"\(([^()]*\bapud\b[^()]*)\)");
 
 /// NBR 10520:2023 (6.1.1): autor na chamada em maiúsculas e minúsculas
-/// ("FREIRE" → "Freire", "ASSOCIAÇÃO BRASILEIRA DE ..." → "Associação
+/// ("FULANO" → "Fulano", "ASSOCIAÇÃO BRASILEIRA DE ..." → "Associação
 /// Brasileira de ..."). Palavra de até 4 letras fica em maiúsculas (sigla:
-/// "IBGE", "ABNT"), a não ser que seja sobrenome na lista ("GIL, Antonio").
+/// "IBGE", "ABNT"), a não ser que seja sobrenome na lista ("FULA, Exemplo").
 fn autoria_abnt(autoria: &str, r: &Referencias) -> String {
     let sobrenome = |w: &str| {
         let d = dobrar(w);
@@ -1099,7 +1099,7 @@ fn autoria_abnt(autoria: &str, r: &Referencias) -> String {
 }
 
 /// Autoria de uma chamada fora do texto corrido (fonte da epígrafe):
-/// "DAVENPORT; PRUSAK, 2012" → "Davenport; Prusak, 2012".
+/// "BELTRANO; SICRANO, 2012" → "Beltrano; Sicrano, 2012".
 pub fn grafia_da_chamada(t: &str) -> String {
     RE_PAGINA.replace_all(&autoria_abnt(t, &Referencias::default()), "p. $1").into_owned()
 }
@@ -1320,7 +1320,7 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>, notas: &mut
             Some(p) => (&autoria[..p], true),
             None => (autoria, false),
         };
-        // "Silva; Souza" (NBR 10520), "Morris & Maisto", "Alonso, Gallego y
+        // "Fulano; Beltrano" (NBR 10520), "Fulano & Beltrano", "Fulano, Beltrano y
         // Homey" (APA); entidade com "e" no nome ("Instituto ... de Geografia
         // e Estatística") só se a divisão não achar nada.
         let mut nomes = nomes_da_chamada(autoria);
@@ -1367,7 +1367,7 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>, notas: &mut
             }
         }
     }
-    // "(Gough, 1972 apud NARDI, 1993)": o ano no meio impede RE_CIT_PAR.
+    // "(Fulano, 1972 apud BELTRANO, 1993)": o ano no meio impede RE_CIT_PAR.
     for c in RE_CIT_APUD.captures_iter(texto) {
         let todo = c.get(0).unwrap();
         if !trocas.iter().any(|(a, b, _)| todo.start() < *b && *a < todo.end()) {
@@ -1480,70 +1480,70 @@ mod tests {
     #[test]
     fn chamada_em_maiusculas_e_minusculas() {
         let r = Referencias::default();
-        assert_eq!(autoria_abnt("FREIRE", &r), "Freire");
-        assert_eq!(autoria_abnt("MARCONI; LAKATOS", &r), "Marconi; Lakatos");
-        assert_eq!(autoria_abnt("SOUZA et al.", &r), "Souza et al.");
-        assert_eq!(autoria_abnt("ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS", &r), "Associação Brasileira de Normas Técnicas");
-        assert_eq!(autoria_abnt("IBGE", &r), "IBGE");
-        assert_eq!(autoria_abnt("VON KROGH; LEONARD-BARTON", &r), "Von Krogh; Leonard-Barton");
-        assert_eq!(grafia_da_chamada("DAVENPORT; PRUSAK, 2012, p.3"), "Davenport; Prusak, 2012, p. 3");
+        assert_eq!(autoria_abnt("FULANO", &r), "Fulano");
+        assert_eq!(autoria_abnt("BELTRANO; SICRANO", &r), "Beltrano; Sicrano");
+        assert_eq!(autoria_abnt("FULANO et al.", &r), "Fulano et al.");
+        assert_eq!(autoria_abnt("ASSOCIAÇÃO FICTÍCIA DE EXEMPLOS TÉCNICOS", &r), "Associação Fictícia de Exemplos Técnicos");
+        assert_eq!(autoria_abnt("XPTO", &r), "XPTO");
+        assert_eq!(autoria_abnt("VON FULANO; BELTRANO-SICRANO", &r), "Von Fulano; Beltrano-Sicrano");
+        assert_eq!(grafia_da_chamada("BELTRANO; SICRANO, 2012, p.3"), "Beltrano; Sicrano, 2012, p. 3");
     }
 
     #[test]
     fn iniciais_com_ponto() {
         assert_eq!(iniciais("S.M"), "S. M.");
         assert_eq!(iniciais("T"), "T.");
-        assert_eq!(iniciais("João M."), "João M.");
+        assert_eq!(iniciais("Fulano M."), "Fulano M.");
         assert_eq!(iniciais("L. P. de"), "L. P. de");
     }
 
     #[test]
     fn segundo_autor_com_e() {
-        let (a, _) = ler_autores("ARAÚJO, M. S. T. e ABIB, M. L. V. S.").unwrap();
+        let (a, _) = ler_autores("FULANO, M. S. T. e BELTRANO, M. L. V. S.").unwrap();
         assert_eq!(a.len(), 2);
     }
 
     #[test]
     fn livro() {
-        let a = analisar(&br("SILVA, João da; SOUZA, M. A. **[Matemática recreativa]**: jogos e desafios. 2. ed. São Paulo: Ática, 2020.")).unwrap();
+        let a = analisar(&br("FULANO, Exemplo da; BELTRANO, X. Y. **[Livro fictício]**: subtítulo de exemplo. 2. ed. Cidade Exemplo: Editora Fictícia, 2020.")).unwrap();
         assert_eq!(a.tipo, "book");
-        assert_eq!(a.sobrenomes, vec!["silva", "souza"]);
-        assert!(a.campos.contains(&("title", "Matemática recreativa: jogos e desafios".into())));
+        assert_eq!(a.sobrenomes, vec!["fulano", "beltrano"]);
+        assert!(a.campos.contains(&("title", "Livro fictício: subtítulo de exemplo".into())));
         assert!(a.campos.contains(&("edition", "2".into())));
-        assert!(a.campos.contains(&("publisher", "Ática".into())));
+        assert!(a.campos.contains(&("publisher", "Editora Fictícia".into())));
     }
 
     #[test]
     fn artigo_com_doi() {
-        let a = analisar(&br("MAGINA, Sandra Maria Pinto; SANTOS, Aparecido dos. O raciocínio de estudantes. **[Ciência & Educação]**, Bauru, v. 20, n. 2, p. 517-533, 2014. DOI: 10.1590/1516-73132014000200016. Disponível em: https://x.org/a. Acesso em: 8 maio 2026.")).unwrap();
+        let a = analisar(&br("FULANO, Exemplo Um; BELTRANO, Exemplo dos. Artigo fictício. **[Revista Fictícia & Exemplo]**, Cidade Exemplo, v. 20, n. 2, p. 517-533, 2014. DOI: 10.0000/exemplo-ficticio.2014. Disponível em: https://x.org/a. Acesso em: 8 maio 2026.")).unwrap();
         assert_eq!(a.tipo, "article");
         assert!(a.campos.contains(&("pages", "517--533".into())));
         assert!(a.campos.contains(&("urldate", "2026-05-08".into())));
-        assert!(a.campos.contains(&("doi", "10.1590/1516-73132014000200016".into())));
+        assert!(a.campos.contains(&("doi", "10.0000/exemplo-ficticio.2014".into())));
     }
 
     #[test]
     fn tcc() {
-        let a = analisar(&br("ARAÚJO, Fernanda Gabriella Medeiros de. **[Contribuições da Matemática Recreativa]**. 2021. 35f. Trabalho de Conclusão de Curso (Graduação em Licenciatura em Matemática) - Universidade Federal do Rio Grande do Norte, Caicó, 2021.")).unwrap();
+        let a = analisar(&br("FULANO, Exemplo Um Dois de. **[Trabalho fictício]**. 2021. 35f. Trabalho de Conclusão de Curso (Graduação em Licenciatura em Matemática) - Universidade Federal de Exemplo, Cidade Exemplo, 2021.")).unwrap();
         assert_eq!(a.tipo, "thesis");
-        assert!(a.campos.contains(&("address", "Caicó".into())));
+        assert!(a.campos.contains(&("address", "Cidade Exemplo".into())));
         assert!(a.campos.contains(&("pagetotal", "35".into())));
     }
 
     #[test]
     fn hierarquia_vai_em_organization() {
-        let a = analisar(&br("BRASIL. Ministério da Educação. **[Base Nacional Comum Curricular]**. Brasília: MEC, 2018.")).unwrap();
-        assert!(a.campos.contains(&("organization", "Ministério da Educação".into())));
-        assert!(a.campos.contains(&("title", "Base Nacional Comum Curricular".into())));
-        let b = analisar(&br("BRASIL, Ministério da Educação, Secretaria de Educação Básica. **[PCN]**. Brasília: MEC, 1999.")).unwrap();
-        assert!(b.campos.contains(&("organization", "Ministério da Educação. Secretaria de Educação Básica".into())));
+        let a = analisar(&br("FICTOLÂNDIA. Ministério dos Exemplos. **[Documento Fictício]**. Cidade Exemplo: Editora Fictícia, 2018.")).unwrap();
+        assert!(a.campos.contains(&("organization", "Ministério dos Exemplos".into())));
+        assert!(a.campos.contains(&("title", "Documento Fictício".into())));
+        let b = analisar(&br("FICTOLÂNDIA, Ministério dos Exemplos, Secretaria de Testes. **[Manual Fictício]**. Cidade Exemplo: Editora Fictícia, 1999.")).unwrap();
+        assert!(b.campos.contains(&("organization", "Ministério dos Exemplos. Secretaria de Testes".into())));
     }
 
     #[test]
     fn et_al_e_intervalo_de_meses() {
-        let a = analisar(&br("SILVA, J. et al. **[Livro]**. Rio de Janeiro: X, 2001.")).unwrap();
+        let a = analisar(&br("FULANO, J. et al. **[Livro fictício]**. Cidade Exemplo: Editora Fictícia, 2001.")).unwrap();
         assert!(a.autores_bib.ends_with(" and others"));
-        let b = analisar(&br("SOUZA, A. O raciocínio de estudantes. **[Revista]**, São Paulo, v. 2, n. 1, p. 1-9, jan./abr. 2014.")).unwrap();
+        let b = analisar(&br("BELTRANO, A. Artigo fictício. **[Revista Fictícia]**, Cidade Exemplo, v. 2, n. 1, p. 1-9, jan./abr. 2014.")).unwrap();
         assert!(b.campos.contains(&("date", "2014-01".into())));
         assert!(b.campos.contains(&("note", "mês final: abr.".into())));
     }
@@ -1551,57 +1551,57 @@ mod tests {
     #[test]
     fn mantidas_como_escritas() {
         // Fora dos padrões formatados: fica como escrita, com autoria e ano.
-        let a = analisar(&br("ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. **[NBR 6024]**: numeração progressiva. Rio de Janeiro, 2012b. 8p.")).unwrap();
+        let a = analisar(&br("ASSOCIAÇÃO FICTÍCIA DE EXEMPLOS. **[Norma 0000]**: norma de exemplo. Cidade Exemplo, 2012b. 8p.")).unwrap();
         assert!(a.literal && a.entidade);
         assert_eq!(a.ano, "2012b");
-        let b = analisar(&br("FRANÇA E SILVA, M.; KAGIMURA, R. Aprendizagem ativa. In: **[XXIII SIMPÓSIO NACIONAL DE ENSINO DE FÍSICA]**, 2019, Salvador.")).unwrap();
-        assert_eq!(b.sobrenomes, vec!["franca e silva".to_string(), "kagimura".to_string()]);
+        let b = analisar(&br("FULANO E BELTRANO, M.; SICRANO, R. Texto fictício. In: **[XXIII SIMPÓSIO FICTÍCIO DE EXEMPLOS]**, 2019, Cidade Exemplo.")).unwrap();
+        assert_eq!(b.sobrenomes, vec!["fulano e beltrano".to_string(), "sicrano".to_string()]);
         // fora da norma: autores separados por vírgula
-        let e = analisar(&br("Keay, P.J., Wang, Y. Applications of flow injection. **[Trends Biotechnol]**., 1997, 15:76-81.")).unwrap();
-        assert_eq!(e.sobrenomes, vec!["keay".to_string(), "wang".to_string()]);
+        let e = analisar(&br("Fulano, P.J., Beltrano, Y. Fictitious example paper. **[Fict J Examples]**., 1997, 15:76-81.")).unwrap();
+        assert_eq!(e.sobrenomes, vec!["fulano".to_string(), "beltrano".to_string()]);
         assert_eq!(e.ano, "1997");
         // formatadas: entrada pelo título e organizador
-        let c = analisar(&br("DICIONÁRIO de especialidades farmacêuticas. Rio de Janeiro: Publicações Científicas, 2010.")).unwrap();
+        let c = analisar(&br("DICIONÁRIO de exemplos fictícios. Cidade Exemplo: Editora Fictícia, 2010.")).unwrap();
         assert!(!c.literal);
         assert_eq!(c.sobrenomes, vec!["dicionario".to_string()]);
-        let d = analisar(&br("BAVARESCO, Agemir (org.). **[Projetos de filosofia]**. Porto Alegre: EDIPUCRS, 2011.")).unwrap();
+        let d = analisar(&br("FULANO, Exemplo (org.). **[Coletânea fictícia]**. Cidade Exemplo: Editora Fictícia, 2011.")).unwrap();
         assert!(!d.literal && d.autores_bib.is_empty() && d.campos.iter().any(|(k, _)| *k == "editor"));
         // citação de exemplo entre aspas e instruções não são referência
-        assert!(analisar(&br("“Segundo Sousa et al. (2024), a viscosidade é alta.”")).is_none());
+        assert!(analisar(&br("“Segundo Fulano et al. (2024), o exemplo é fictício.”")).is_none());
         assert!(!parece_referencia("5.1.1.2 – Livro: um só autor"));
-        assert!(!parece_referencia("title={A Guide to Real Analysis},"));
+        assert!(!parece_referencia("title={A Fictitious Example Book},"));
     }
 
     #[test]
     fn autor_data_apa() {
-        let a = analisar(&br("Alonso, C.M., Gallego, D.J. & Homey, P. (1999) Los estilos de aprendizaje. Bilbao: Mensajero.")).unwrap();
+        let a = analisar(&br("Fulano, C.M., Beltrano, D.J. & Sicrano, P. (1999) Libro ficticio de ejemplo. Ciudad Ejemplo: Editorial Ficticia.")).unwrap();
         assert!(a.literal);
         assert_eq!(a.ano, "1999");
-        assert_eq!(a.sobrenomes, vec!["alonso".to_string(), "gallego".to_string(), "homey".to_string()]);
-        let b = analisar(&br("Barca-Lozano, A., Almeida, L. S., & Brenlla-Blanco, J. C. (2012). Motivación. *Revista*, 2(1), 1-9.")).unwrap();
-        assert_eq!(b.sobrenomes[0], "barca-lozano");
-        let f = analisar(&br("Félix M., A. A. (2015). Influencia de la motivación. Lima: PUCP.")).unwrap();
-        assert_eq!(f.sobrenomes, vec!["felix".to_string()]);
-        let c = analisar(&br("Aiteco Consultores, SL. (s.f.). Tormenta de ideas. España.")).unwrap();
+        assert_eq!(a.sobrenomes, vec!["fulano".to_string(), "beltrano".to_string(), "sicrano".to_string()]);
+        let b = analisar(&br("Fulano-Beltrano, A., Sicrano, L. S., & Mengano-Zutano, J. C. (2012). Artículo ficticio. *Revista Ficticia*, 2(1), 1-9.")).unwrap();
+        assert_eq!(b.sobrenomes[0], "fulano-beltrano");
+        let f = analisar(&br("Fuláno M., A. A. (2015). Libro ficticio. Ciudad Ejemplo: Editorial Ficticia.")).unwrap();
+        assert_eq!(f.sobrenomes, vec!["fulano".to_string()]);
+        let c = analisar(&br("Empresa Ficticia, SL. (s.f.). Texto de ejemplo. Fictolandia.")).unwrap();
         assert!(c.entidade);
         assert_eq!(c.ano, "s.d.");
-        assert!(autor_data("BRASIL. Constituição (1988). Constituição da República Federativa do Brasil. Brasília, DF: Senado, 1988.").is_none());
+        assert!(autor_data("FICTOLÂNDIA. Constituição (1900). Constituição da República Fictícia. Cidade Exemplo: Editora Fictícia, 1900.").is_none());
     }
 
     #[test]
     fn sem_negrito() {
-        let a = analisar(&br("AUTOR, A. Título do livro sobre álgebra linear. 2. ed. São Paulo: Editora Exemplo, 2020.")).unwrap();
+        let a = analisar(&br("AUTOR, A. Título do livro fictício. 2. ed. Cidade Exemplo: Editora Exemplo, 2020.")).unwrap();
         assert_eq!(a.tipo, "book");
-        assert!(a.campos.contains(&("title", "Título do livro sobre álgebra linear".into())));
-        let b = analisar(&br("SOBRENOME, N. Ensino de matemática com tecnologia. Revista Exemplo, Belo Horizonte, v. 10, n. 2, p. 33-48, 2019.")).unwrap();
+        assert!(a.campos.contains(&("title", "Título do livro fictício".into())));
+        let b = analisar(&br("SOBRENOME, N. Título do artigo fictício. Revista Exemplo, Cidade Exemplo, v. 10, n. 2, p. 33-48, 2019.")).unwrap();
         assert_eq!(b.tipo, "article");
         assert!(b.campos.contains(&("journal", "Revista Exemplo".into())));
     }
 
     #[test]
     fn evento() {
-        let a = analisar(&br("SILVA, Ana Paula. PIBID e a formação. In: ENCONTRO NACIONAL DE EDUCAÇÃO MATEMÁTICA, 12., 2016, São Paulo. **[Anais]** [...]. São Paulo: SBEM, 2016. p. 1-10.")).unwrap();
+        let a = analisar(&br("FULANO, Exemplo Um. Texto fictício. In: ENCONTRO FICTÍCIO DE EXEMPLOS, 12., 2016, Cidade Exemplo. **[Anais]** [...]. Cidade Exemplo: Editora Fictícia, 2016. p. 1-10.")).unwrap();
         assert_eq!(a.tipo, "inproceedings");
-        assert!(a.campos.contains(&("eventtitle", "Encontro Nacional de Educação Matemática, 12.".into())), "{:?}", a.campos);
+        assert!(a.campos.contains(&("eventtitle", "Encontro Fictício de Exemplos, 12.".into())), "{:?}", a.campos);
     }
 }

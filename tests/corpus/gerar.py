@@ -50,10 +50,10 @@ def _propriedades(doc: Document, titulo: str, autor: str) -> None:
 
 def gerar_apostila() -> Path:
     doc = Document()
-    _propriedades(doc, "Álgebra Linear Básica", "Prof. Fulano")
+    _propriedades(doc, "Álgebra Linear Básica", "Prof. Fulano de Tal")
 
     doc.add_paragraph("Álgebra Linear Básica", style="Title")
-    doc.add_paragraph("Prof. Fulano")
+    doc.add_paragraph("Prof. Fulano de Tal")
 
     doc.add_heading("Vetores", level=1)
     doc.add_paragraph(
@@ -104,7 +104,7 @@ def gerar_apostila() -> Path:
     rc.bold = True
     celula.add_paragraph(
         "O termo vetor foi popularizado no século XIX, com o trabalho de "
-        "matemáticos como Hamilton e Grassmann."
+        "matemáticos de várias épocas."
     )
 
     estilo_nota = doc.styles.add_style("Nota", WD_STYLE_TYPE.PARAGRAPH)
@@ -144,15 +144,15 @@ def gerar_dissertacao() -> Path:
     doc = Document()
     _propriedades(
         doc,
-        "O ensino de álgebra linear com Typst",
-        "Maria da Silva",
+        "Título fictício de exemplo com Typst",
+        "Fulana de Tal",
     )
 
     capa = [
         ("UNIVERSIDADE FEDERAL EXEMPLO", True),
-        ("Maria da Silva", False),
-        ("O ensino de álgebra linear com Typst", True),
-        ("Belo Horizonte", False),
+        ("Fulana de Tal", False),
+        ("Título fictício de exemplo com Typst", True),
+        ("Cidade Exemplo", False),
         ("2026", False),
     ]
     for texto, negrito in capa:
@@ -237,12 +237,12 @@ def gerar_dissertacao() -> Path:
 
     doc.add_heading("REFERÊNCIAS", level=1)
     doc.add_paragraph(
-        "AUTOR, A. Título do livro sobre álgebra linear. 2. ed. São Paulo: "
+        "AUTOR, A. Título do livro fictício. 2. ed. Cidade Exemplo: "
         "Editora Exemplo, 2020."
     )
     doc.add_paragraph(
-        "SOBRENOME, N. Ensino de matemática com tecnologia. Revista Exemplo, "
-        "Belo Horizonte, v. 10, n. 2, p. 33-48, 2019."
+        "SOBRENOME, N. Título do artigo fictício. Revista Exemplo, "
+        "Cidade Exemplo, v. 10, n. 2, p. 33-48, 2019."
     )
 
     doc.add_heading("APÊNDICE A – Questionário", level=1)
@@ -277,7 +277,7 @@ _CAIXA_TEXTO_VML = """
 
 def gerar_caixas() -> Path:
     doc = Document()
-    _propriedades(doc, "Caixas desenhadas no Word", "Prof. Fulano")
+    _propriedades(doc, "Caixas desenhadas no Word", "Prof. Fulano de Tal")
 
     doc.add_heading("Caixas desenhadas no Word", level=1)
     doc.add_paragraph("Parágrafo normal antes da caixa sombreada.")
@@ -316,7 +316,7 @@ def gerar_caixas() -> Path:
 
 def gerar_sem_estilos() -> Path:
     doc = Document()
-    _propriedades(doc, "Texto sem estilos de título", "Prof. Fulano")
+    _propriedades(doc, "Texto sem estilos de título", "Prof. Fulano de Tal")
 
     def negrito(texto: str) -> None:
         doc.add_paragraph().add_run(texto).bold = True
@@ -365,7 +365,7 @@ def _garantir_estilo_legenda(doc: Document):
 
 def gerar_legendas() -> Path:
     doc = Document()
-    _propriedades(doc, "Legendas de figuras e tabelas", "Prof. Fulano")
+    _propriedades(doc, "Legendas de figuras e tabelas", "Prof. Fulano de Tal")
     _garantir_estilo_legenda(doc)
 
     doc.add_heading("Resultados", level=1)
@@ -396,8 +396,8 @@ def gerar_tcc_word() -> Path:
     doc = Document()
     _propriedades(
         doc,
-        "MATEMÁTICA RECREATIVA: UMA PROPOSTA DIDÁTICA",
-        "ANA MARIA DOS SANTOS",
+        "TÍTULO FICTÍCIO: UM TRABALHO DE EXEMPLO",
+        "FULANA DOS EXEMPLOS",
     )
     _garantir_estilo_legenda(doc)
 
@@ -427,9 +427,9 @@ def gerar_tcc_word() -> Path:
     for texto in (
         "UNIVERSIDADE FEDERAL DE EXEMPLO (UFE)",
         "LICENCIATURA EM MATEMÁTICA",
-        "ANA MARIA DOS SANTOS",
-        "JOÃO PEDRO DA SILVA",
-        "MATEMÁTICA RECREATIVA: UMA PROPOSTA DIDÁTICA",
+        "FULANA DOS EXEMPLOS",
+        "BELTRANO DE TAL",
+        "TÍTULO FICTÍCIO: UM TRABALHO DE EXEMPLO",
         "CIDADE – GO",
         "2026",
     ):
@@ -437,9 +437,9 @@ def gerar_tcc_word() -> Path:
 
     # 2. Folha de rosto feita à mão
     for texto in (
-        "ANA MARIA DOS SANTOS",
-        "JOÃO PEDRO DA SILVA",
-        "MATEMÁTICA RECREATIVA: UMA PROPOSTA DIDÁTICA",
+        "FULANA DOS EXEMPLOS",
+        "BELTRANO DE TAL",
+        "TÍTULO FICTÍCIO: UM TRABALHO DE EXEMPLO",
     ):
         centro(texto)
     natureza = doc.add_paragraph(
@@ -448,7 +448,7 @@ def gerar_tcc_word() -> Path:
         "obtenção do título de Licenciada em Matemática."
     )
     natureza.paragraph_format.left_indent = Cm(8)
-    doc.add_paragraph("Orientadora: Profa. Dra. Maria Souza")
+    doc.add_paragraph("Orientadora: Profa. Dra. Sicrana de Tal")
 
     # 2b. Folha de aprovação feita à mão (como nos modelos de curso)
     doc.add_paragraph(
@@ -456,7 +456,7 @@ def gerar_tcc_word() -> Path:
         "10 de dezembro de 2026, pela banca examinadora constituída pelos professores:"
     )
     for texto in (
-        "Prof (a). Dra. Maria Souza",
+        "Prof (a). Dra. Sicrana de Tal",
         "Orientadora e Presidente da Banca",
         "Prof. Ms. ………….",
         "Professor Supervisor",
@@ -526,8 +526,8 @@ def gerar_tcc_word() -> Path:
 
     # 12. Referências
     doc.add_heading("2. REFERÊNCIAS BIBLIOGRÁFICAS", level=1)
-    doc.add_paragraph("SILVA, A. Jogos na escola. São Paulo: Ática, 2020.")
-    doc.add_paragraph("SOUZA, M. Matemática lúdica. Rio de Janeiro: LTC, 2018.")
+    doc.add_paragraph("FULANO, A. Livro fictício. Cidade Exemplo: Editora Fictícia, 2020.")
+    doc.add_paragraph("BELTRANO, M. Outro livro fictício. Cidade Exemplo: Editora Fictícia, 2018.")
 
     # 13. Anexos/apêndices
     doc.add_heading("ANEXOS/APÊNDICES", level=1)
@@ -540,7 +540,7 @@ def gerar_tcc_word() -> Path:
     celula.paragraphs[0].add_run("Escola Estadual Exemplo")
     celula.add_paragraph("1. Quanto é 6 × 7?")
     celula.add_paragraph("REFERÊNCIAS:")
-    celula.add_paragraph("BRASIL. BNCC. 2018.")
+    celula.add_paragraph("FICTOLÂNDIA. Documento fictício. 2018.")
 
     # 15. Anexo
     negrito("Anexo A - Teste inicial")

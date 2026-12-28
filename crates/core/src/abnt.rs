@@ -311,7 +311,7 @@ fn tirar_referencia(blocos: &mut Vec<Value>) -> Option<Value> {
         primeira.chars().filter(|c| c.is_alphabetic()).count() >= 2
             && crate::caixa::toda_maiuscula(primeira)
             && t[primeira.len()..].starts_with(',')
-            // Folhas ("80 f.") ou, sem elas, o ano no fim ("Jataí, 2010.").
+            // Folhas ("80 f.") ou, sem elas, o ano no fim ("Cidade Exemplo, 2010.").
             && (t.contains(" f. ") || t.contains(" p. ") || t.contains(" f.,") || t.trim_end_matches('.').rsplit([' ', ',']).next().is_some_and(|w| w.len() == 4 && w.chars().all(|c| c.is_ascii_digit())))
             && tipo
             && t.split_whitespace().count() <= 80
@@ -1046,7 +1046,7 @@ struct Membro {
     instituicao: Option<String>,
 }
 
-/// "Prof (a). Dra. Maria Silva" → (Some("Profa. Dra."), "Maria Silva").
+/// "Prof (a). Dra. Fulana de Tal" → (Some("Profa. Dra."), "Fulana de Tal").
 fn separar_titulacao(texto: &str) -> (Option<String>, String) {
     let ws: Vec<&str> = texto.split_whitespace().collect();
     let titulo = |w: &str| {
@@ -1095,7 +1095,7 @@ fn separar_titulacao(texto: &str) -> (Option<String>, String) {
     (Some(tit.join(" ")), nome)
 }
 
-/// "Profa. Dra Maria" → "Profa. Dra. Maria".
+/// "Profa. Dra Fulana" → "Profa. Dra. Fulana".
 fn com_titulacao_arrumada(texto: &str) -> String {
     match separar_titulacao(texto) {
         (Some(t), n) if !n.is_empty() => format!("{t} {n}"),
@@ -1351,8 +1351,8 @@ fn titulo_em_ingles(blocos: &[Value], titulo: Option<&str>) -> Option<String> {
     parece_titulo_en(blocos[i + 1..].iter().find(|b| !ast::block_text(b).trim().is_empty())?)
 }
 
-/// Artigo: parágrafos com nome de pessoa ("Maria da Silva¹", "Ana Souza,
-/// João Lima") abaixo do título. A filiação vem da nota de rodapé do nome ou
+/// Artigo: parágrafos com nome de pessoa ("Fulana de Tal¹", "Beltrana de Tal,
+/// Sicrano de Tal") abaixo do título. A filiação vem da nota de rodapé do nome ou
 /// do parágrafo seguinte, se ele citar a instituição.
 fn autores_do_artigo(blocos: &[Value], titulos: &[Option<&str>]) -> Vec<(String, Option<String>)> {
     let norm = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
@@ -1501,7 +1501,7 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
         }
         usadas.insert(l.to_lowercase());
     }
-    // Local: linha curta logo antes do ano ("Jataí – GO" / "2026").
+    // Local: linha curta logo antes do ano ("Cidade Exemplo – GO" / "2026").
     for (i, l) in linhas.iter().enumerate().skip(1) {
         if eh_ano_(l.trim()) || l.trim().eq_ignore_ascii_case("[ano]") {
             let ant = linhas[i - 1].trim();
@@ -1545,7 +1545,7 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
     // Primeira linha repetida que não parece nome de pessoa; "Título:" junta
     // a linha seguinte como subtítulo.
     // Nome de pessoa: em CAIXA ALTA, ou com cada palavra em maiúscula
-    // ("Henrique Bernardes da Silva").
+    // ("Fulano Beltrano de Exemplo").
     let nome_de_pessoa = |l: &str| {
         let ws: Vec<&str> = l.split_whitespace().collect();
         let conectivo = |w: &str| ["da", "de", "do", "das", "dos", "e"].contains(&w);
@@ -1573,7 +1573,7 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
     let repetidas: Vec<&(String, usize, usize)> =
         cont.iter().filter(|c| c.1 >= 2 && c.0.to_lowercase() != local && !antes_do_ano(c.2)).collect();
     // Título quebrado em duas linhas, as duas repetidas na folha de rosto
-    // ("O ENSINO DE TRIGONOMETRIA UTILIZANDO" / "MATERIAL CONCRETO").
+    // ("TÍTULO FICTÍCIO QUEBRADO EM" / "DUAS LINHAS").
     let igual = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
     let continuacao = |c: &(String, usize, usize)| -> Option<String> {
         let prox = linhas.get(c.2 + 1)?;
@@ -1605,7 +1605,7 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
         }
     }
     // Capa feita à mão com o título escrito diferente na folha de rosto
-    // ("MÁGICA" / "MÁGICAS"): a primeira linha do topo que não é
+    // ("EXEMPLO" / "EXEMPLOS"): a primeira linha do topo que não é
     // instituição, curso, nome, local, ano ou rótulo.
     if d.titulo.is_none() && !d.autores.is_empty() {
         d.titulo = linhas.iter().take(12).map(|l| l.trim()).find(|l| {
@@ -1623,7 +1623,7 @@ fn instituicao_e_titulo(linhas: &[String], d: &mut DadosDaCapa) {
 }
 
 /// Cabeçalho de formulário com estilo de título no Word ("SERVIÇO PÚBLICO
-/// FEDERAL", "UNIVERSIDADE FEDERAL DE GOIÁS" no topo de cada ficha) não é
+/// FEDERAL", "UNIVERSIDADE FEDERAL DE EXEMPLO" no topo de cada ficha) não é
 /// capítulo: vira parágrafo.
 /// "CAPÍTULO 2" sozinho, com o nome do capítulo no bloco seguinte: o rótulo
 /// sai (o abntyp numera) e o nome vira o título. Antes virava um capítulo
@@ -1659,7 +1659,7 @@ fn rotulo_de_capitulo(blocks: Vec<Value>) -> Vec<Value> {
     out
 }
 
-/// Referência do próprio trabalho ("SILVA, Ana; SOUZA, João. Título. 2010.
+/// Referência do próprio trabalho ("FULANA, Exemplo; BELTRANO, Exemplo. Título. 2010.
 /// 80 f. Trabalho de Conclusão de Curso..."), que o Word põe junto da ficha
 /// ou da ficha de identificação do estágio, fora do resumo.
 fn referencia_do_trabalho(b: &Value, exige_ano: bool) -> bool {
@@ -1750,7 +1750,7 @@ fn campos_de_modelo(blocks: &[Value]) -> Vec<String> {
                 && !ignorar.contains(&baixo.as_str())
                 // Colchetes que são do texto, não do modelo: interpolação em
                 // citação, tradutor, tipo do documento na referência (APA).
-                // Chamada entre colchetes ("[SMULLYAN, 2000]") e palavra
+                // Chamada entre colchetes ("[FULANO, 2000]") e palavra
                 // acrescentada a uma citação ("[porém]", "[deve ser]").
                 && !dentro.split(|c: char| !c.is_ascii_digit()).any(|d| d.len() == 4)
                 && !(dentro.chars().next().is_some_and(|c| c.is_lowercase()) && dentro.split_whitespace().count() <= 2)
@@ -2672,7 +2672,7 @@ fn sem_numero(blocks: Vec<Value>) -> Vec<Value> {
 }
 
 /// Epígrafe no fim dos agradecimentos ou da dedicatória (o Word não lhe dá
-/// título): citação seguida da autoria entre parênteses, "(Becker, 2015, p. 10)".
+/// título): citação seguida da autoria entre parênteses, "(Fulano, 2015, p. 10)".
 /// Devolve o texto (sem aspas) e a autoria, e tira esses blocos do conteúdo.
 fn separar_epigrafe(conteudo: &mut Vec<Value>) -> Option<(Vec<Value>, String)> {
     fn autoria(t: &str) -> Option<(String, String)> {
@@ -2687,7 +2687,7 @@ fn separar_epigrafe(conteudo: &mut Vec<Value>) -> Option<(Vec<Value>, String)> {
             && dentro.chars().next().map_or(false, |c| c.is_uppercase());
         ok.then(|| (t[..i].trim().to_string(), referencias::grafia_da_chamada(dentro.trim())))
     }
-    // Citação recuada com o autor sozinho na última linha ("Thomas Huxley").
+    // Citação recuada com o autor sozinho na última linha ("Fulano de Tal").
     if let Some(q) = conteudo.last().filter(|b| ast::tag(b) == "BlockQuote") {
         let filhos = ast::content(q).as_array().cloned().unwrap_or_default();
         if filhos.len() >= 2 {
@@ -2860,7 +2860,7 @@ mod tests {
     fn titulo_em_outra_lingua() {
         assert!(parece_titulo_en(&p("Teaching algebra with Typst")).is_some());
         assert!(parece_titulo_en(&p("Ensino de álgebra com Typst")).is_none());
-        assert!(parece_titulo_en(&p("Maria da Silva")).is_none());
+        assert!(parece_titulo_en(&p("Fulana de Tal")).is_none());
     }
 
     #[test]
@@ -2875,17 +2875,17 @@ mod tests {
     fn capa_de_relatorio_de_estagio() {
         let p = |s: &str| ast::para(s.split(' ').flat_map(|w| [serde_json::json!({"t":"Str","c":w}), serde_json::json!({"t":"Space"})]).collect());
         let blocos: Vec<Value> = [
-            "UNIVERSIDADE FEDERAL DE JATAÍ", "INSTITUTO DE CIÊNCIAS EXATAS E TECNOLÓGICAS", "CURSO DE LICENCIATURA EM MATEMÁTICA",
-            "Relatório Detalhado de Estágio", "Maria Souza", "Jataí – GO", "2026",
-            "Relatório Detalhado de Estágio", "Maria Souza",
-            "Professor(a) Orientador(a): Prof. Dr. João Silva", "Professora Supervisora: Ana Lima", "Jataí – GO", "2026",
+            "UNIVERSIDADE FEDERAL DE EXEMPLO", "INSTITUTO DE CIÊNCIAS EXATAS E TECNOLÓGICAS", "CURSO DE LICENCIATURA EM MATEMÁTICA",
+            "Relatório Detalhado de Estágio", "Fulana de Tal", "Cidade Exemplo – GO", "2026",
+            "Relatório Detalhado de Estágio", "Fulana de Tal",
+            "Professor(a) Orientador(a): Prof. Dr. Beltrano de Tal", "Professora Supervisora: Sicrana de Tal", "Cidade Exemplo – GO", "2026",
         ].iter().map(|s| p(s)).collect();
         let d = dados_da_capa(&blocos);
         assert_eq!(d.titulo.as_deref(), Some("Relatório Detalhado de Estágio"));
         assert_eq!(d.programa.as_deref(), Some("CURSO DE LICENCIATURA EM MATEMÁTICA"));
-        assert_eq!(d.local.as_deref(), Some("Jataí – GO"));
-        assert_eq!(d.orientador.as_deref(), Some("Prof. Dr. João Silva"));
-        assert_eq!(d.coorientador.as_deref(), Some("Ana Lima"));
+        assert_eq!(d.local.as_deref(), Some("Cidade Exemplo – GO"));
+        assert_eq!(d.orientador.as_deref(), Some("Prof. Dr. Beltrano de Tal"));
+        assert_eq!(d.coorientador.as_deref(), Some("Sicrana de Tal"));
         assert_eq!(d.rotulo_coorientador.as_deref(), Some("Supervisora"));
     }
 

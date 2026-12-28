@@ -2,7 +2,7 @@
 //!
 //! Exemplos:
 //!   word2typ apostila.docx --modo ferrmat
-//!   word2typ tese.docx --modo abnt --tipo dissertacao --instituicao "UFJ" --local Jataí
+//!   word2typ tese.docx --modo abnt --tipo dissertacao --instituicao "Universidade de Exemplo" --local Cidade
 
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -4,8 +4,8 @@
 // Gerado pelo word2typ. Modo: ABNT (Dissertacao).
 #import "@preview/abntyp:0.8.0": *
 #show: dados.with(
-  titulo: "O ensino de álgebra linear com Typst",
-  autor: "Maria da Silva",
+  titulo: "Título fictício de exemplo com Typst",
+  autor: "Fulana de Tal",
   instituicao: "Universidade Federal de Exemplo",
   programa: "Programa de Pós-Graduação em Matemática",
   local: "Cidade",
@@ -37,8 +37,8 @@ This work investigates the use of the Typst language in the production of teachi
 #sumario()
 #include "capitulos/01-introducao.typ"
 #include "capitulos/02-metodologia.typ"
-// W2T-0001 [referência] "AUTOR, A. Título do livro sobre álgebra linear. 2. ed. São Paulo: Editora Exemplo, 2020.": reconhecida, vai para referencias.bib como @autor2020; confira os campos lá e como saiu no PDF
-// W2T-0002 [referência] "SOBRENOME, N. Ensino de matemática com tecnologia. Revista Exemplo, Belo Horizonte, v. 10,…": reconhecida, vai para referencias.bib como @sobrenome2019; confira os campos lá e como saiu no PDF
+// W2T-0001 [referência] "AUTOR, A. Título do livro fictício. 2. ed. Cidade Exemplo: Editora Exemplo, 2020.": reconhecida, vai para referencias.bib como @autor2020; confira os campos lá e como saiu no PDF
+// W2T-0002 [referência] "SOBRENOME, N. Título do artigo fictício. Revista Exemplo, Cidade Exemplo, v. 10, n. 2, p. …": reconhecida, vai para referencias.bib como @sobrenome2019; confira os campos lá e como saiu no PDF
 #abnt-bibliography(read("referencias.bib"), completa: true)
 #apendice("A", "Questionário")
 Este apêndice apresenta o questionário aplicado aos estudantes participantes da pesquisa.

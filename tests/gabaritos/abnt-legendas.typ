@@ -5,7 +5,7 @@
 #import "@preview/abntyp:0.8.0": *
 #show: dados.with(
   titulo: "Legendas de figuras e tabelas",
-  autor: "Prof. Fulano",
+  autor: "Prof. Fulano de Tal",
   instituicao: "Universidade Federal de Exemplo",
   programa: "Programa de Pós-Graduação em Matemática",
   local: "Cidade",

@@ -13,7 +13,7 @@
 #let atencao = caixa.with(cor: red.darken(10%), borda: "completa", raio: 4pt)
 
 #align(center)[#text(size: 22pt, weight: "bold")[Texto sem estilos de título]]
-#align(center)[Prof. Fulano]
+#align(center)[Prof. Fulano de Tal]
 #v(1.5em)
 
 = INTRODUÇÃO

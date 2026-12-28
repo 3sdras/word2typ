@@ -87,7 +87,7 @@ fn citacoes(t: &mut Texto, out: &mut Vec<Achado>) {
     let orfas = referencias::ligar_citacoes(&mut t.corpo, &r);
     let notas = crate::obs::tirar();
     let citadas: Vec<&str> = notas.iter().filter_map(|n| RE_CHAVE.captures(n)).map(|c| c.get(1).unwrap().as_str()).collect();
-    // Uma vez só ("SILVA (2010)" e "Silva (2010)") e sem as de segunda mão:
+    // Uma vez só ("FULANO (2010)" e "Fulano (2010)") e sem as de segunda mão:
     // na citação com "apud", a lista só precisa da obra consultada.
     let apud: Vec<String> = t.corrido.lines().filter(|l| l.contains("apud")).map(referencias::dobrar).collect();
     let mut vistas = HashSet::new();
@@ -253,24 +253,24 @@ mod tests {
     #[test]
     fn citacoes_e_referencias() {
         let t = Texto {
-            corpo: vec![p("Como diz Silva (2010), o ensino muda (SOUZA, 2015, p. 3).")],
-            referencias: vec![p("SILVA, João. Ensino de matemática. São Paulo: Ática, 2010."), p("LIMA, Ana. Álgebra linear. Rio de Janeiro: LTC, 2001.")],
+            corpo: vec![p("Como diz Fulano (2010), isto é um exemplo (BELTRANO, 2015, p. 3).")],
+            referencias: vec![p("FULANO, Exemplo. Livro fictício. Cidade Exemplo: Editora Fictícia, 2010."), p("SICRANO, Exemplo. Outro livro fictício. Cidade Exemplo: Editora Fictícia, 2001.")],
             ..Default::default()
         };
         let linhas: Vec<String> = ["resumo", "palavras-chave: a", "abstract", "referências"].map(String::from).into();
         let a = conferir(t, &linhas, TipoAbnt::Tcc);
         assert_eq!(a.len(), 3, "{a:?}");
         let t = Texto {
-            corpo: vec![p("Para D’ Ambrósio (1989), Lima (2003) e LIMA (2003) erram (ALENCAR, 2003 apud COSTA, 2009).")],
-            corrido: "(ALENCAR, 2003 apud COSTA, 2009) Alencar (2003)".into(),
-            referencias: vec![p("D'AMBRÓSIO, Beatriz. Como ensinar matemática. São Paulo: SBEM, 1989."), p("LIMA, Ana. Álgebra linear. Rio de Janeiro: LTC, 2001.")],
+            corpo: vec![p("Para D’ Exemplo (1989), Sicrano (2003) e SICRANO (2003) erram (INVENTADO, 2003 apud IMAGINADO, 2009).")],
+            corrido: "(INVENTADO, 2003 apud IMAGINADO, 2009) Inventado (2003)".into(),
+            referencias: vec![p("D'EXEMPLO, Fulana. Livro inventado. Cidade Exemplo: Editora Fictícia, 1989."), p("SICRANO, Exemplo. Outro livro fictício. Cidade Exemplo: Editora Fictícia, 2001.")],
             ..Default::default()
         };
         let b = conferir(t, &linhas, TipoAbnt::Tcc);
-        assert_eq!(b[0].itens, ["Lima (2003): na lista, o ano é 2001"], "{b:?}");
+        assert_eq!(b[0].itens, ["Sicrano (2003): na lista, o ano é 2001"], "{b:?}");
         assert_eq!(b.len(), 2, "{b:?}");
-        assert!(a[0].nivel == Nivel::Corrigir && a[0].itens[0].to_lowercase().contains("souza"));
-        assert!(a[1].nivel == Nivel::Conferir && a[1].itens[0].starts_with("LIMA"));
+        assert!(a[0].nivel == Nivel::Corrigir && a[0].itens[0].to_lowercase().contains("beltrano"));
+        assert!(a[1].nivel == Nivel::Conferir && a[1].itens[0].starts_with("SICRANO"));
         assert!(a[2].nivel == Nivel::Feito);
     }
 

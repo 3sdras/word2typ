@@ -4,8 +4,8 @@
 // Gerado pelo word2typ. Modo: ABNT (Artigo).
 #import "@preview/abntyp:0.8.0": *
 #show: artigo.with(
-  titulo: "O ensino de álgebra linear com Typst",
-  autores: ((name: "Maria da Silva", affiliation: "Universidade Federal de Exemplo"),),
+  titulo: "Título fictício de exemplo com Typst",
+  autores: ((name: "Fulana de Tal", affiliation: "Universidade Federal de Exemplo"),),
   palavras-chave: ("álgebra", "ensino", "Typst",),
   palavras-chave-en: ("algebra", "teaching", "Typst",),
   fonte: "Libertinus Serif",
@@ -55,8 +55,8 @@ Os dados coletados foram organizados em planilhas e analisados de forma descriti
 Elaborado pelo autor (2026).
 
 ]
-// W2T-0002 [referência] "AUTOR, A. Título do livro sobre álgebra linear. 2. ed. São Paulo: Editora Exemplo, 2020.": reconhecida, vai para referencias.bib como @autor2020; confira os campos lá e como saiu no PDF
-// W2T-0003 [referência] "SOBRENOME, N. Ensino de matemática com tecnologia. Revista Exemplo, Belo Horizonte, v. 10,…": reconhecida, vai para referencias.bib como @sobrenome2019; confira os campos lá e como saiu no PDF
+// W2T-0002 [referência] "AUTOR, A. Título do livro fictício. 2. ed. Cidade Exemplo: Editora Exemplo, 2020.": reconhecida, vai para referencias.bib como @autor2020; confira os campos lá e como saiu no PDF
+// W2T-0003 [referência] "SOBRENOME, N. Título do artigo fictício. Revista Exemplo, Cidade Exemplo, v. 10, n. 2, p. …": reconhecida, vai para referencias.bib como @sobrenome2019; confira os campos lá e como saiu no PDF
 #abnt-bibliography(read("referencias.bib"), completa: true)
 #apendice("A", "Questionário")
 Este apêndice apresenta o questionário aplicado aos estudantes participantes da pesquisa.

@@ -1,6 +1,6 @@
 //! Texto colado em CAIXA ALTA (comum em capas feitas no Word) volta à grafia
 //! normal: nomes com iniciais maiúsculas, títulos com só a primeira letra.
-//! Siglas (palavras sem vogal, como "BNCC", ou entre parênteses, como "(UFJ)")
+//! Siglas (palavras sem vogal, como "XPTZ", ou entre parênteses, como "(UFE)")
 //! são mantidas.
 
 /// Partículas que ficam minúsculas no meio de nomes próprios e instituições.
@@ -14,7 +14,7 @@ pub fn toda_maiuscula(s: &str) -> bool {
     letras.len() >= 2 && letras.iter().all(|c| !c.is_lowercase())
 }
 
-/// Siglas dos estados, que aparecem em "JATAÍ – GO".
+/// Siglas dos estados, que aparecem em "CIDADE EXEMPLO – GO".
 const UFS: [&str; 27] = [
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI",
     "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
@@ -47,7 +47,7 @@ fn capitalizar(w: &str) -> String {
     out
 }
 
-/// "UNIVERSIDADE FEDERAL DE JATAÍ (UFJ)" → "Universidade Federal de Jataí (UFJ)".
+/// "UNIVERSIDADE FEDERAL DE EXEMPLO (UFE)" → "Universidade Federal de Exemplo (UFE)".
 /// Só mexe se o texto estiver todo em maiúsculas.
 pub fn nome(s: &str) -> String {
     if !toda_maiuscula(s) {
@@ -68,7 +68,7 @@ pub fn nome(s: &str) -> String {
         .join(" ")
 }
 
-/// "MATEMÁTICA RECREATIVA NA BNCC" → "Matemática recreativa na BNCC".
+/// "TÍTULO FICTÍCIO NA XPTZ" → "Título fictício na XPTZ".
 /// Nomes próprios ficam minúsculos: o usuário corrige à mão se precisar.
 pub fn frase(s: &str) -> String {
     if !toda_maiuscula(s) {
@@ -99,11 +99,11 @@ mod tests {
 
     #[test]
     fn nomes_e_titulos() {
-        assert_eq!(nome("ALEXSANDRA RODRIGUES DOS SANTOS"), "Alexsandra Rodrigues dos Santos");
-        assert_eq!(nome("UNIVERSIDADE FEDERAL DE JATAÍ (UFJ)"), "Universidade Federal de Jataí (UFJ)");
-        assert_eq!(nome("Maria da Silva"), "Maria da Silva");
-        assert_eq!(nome("JATAÍ – GO"), "Jataí – GO");
-        assert_eq!(frase("A BNCC E O ENSINO DE MATEMÁTICA"), "A BNCC e o ensino de matemática");
+        assert_eq!(nome("FULANA BELTRANA DOS EXEMPLOS"), "Fulana Beltrana dos Exemplos");
+        assert_eq!(nome("UNIVERSIDADE FEDERAL DE EXEMPLO (UFE)"), "Universidade Federal de Exemplo (UFE)");
+        assert_eq!(nome("Fulana de Tal"), "Fulana de Tal");
+        assert_eq!(nome("CIDADE EXEMPLO – GO"), "Cidade Exemplo – GO");
+        assert_eq!(frase("A XPTZ E O TÍTULO FICTÍCIO"), "A XPTZ e o título fictício");
         assert_eq!(frase("uma proposta"), "uma proposta");
     }
 }

@@ -13,7 +13,7 @@
 #let atencao = caixa.with(cor: red.darken(10%), borda: "completa", raio: 4pt)
 
 #align(center)[#text(size: 22pt, weight: "bold")[Álgebra Linear Básica]]
-#align(center)[Prof. Fulano]
+#align(center)[Prof. Fulano de Tal]
 #v(1.5em)
 
 = Vetores
@@ -55,7 +55,7 @@ use a regra da mão direita.
 
 ]
 #nota(titulo: [Curiosidade])[
-O termo vetor foi popularizado no século XIX, com o trabalho de matemáticos como Hamilton e Grassmann.
+O termo vetor foi popularizado no século XIX, com o trabalho de matemáticos de várias épocas.
 
 ]
 #nota[

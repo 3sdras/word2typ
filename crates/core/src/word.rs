@@ -49,7 +49,7 @@ static RE_NUMERO: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_CAPITULO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?i)cap[ií]tulo\s+(\d{1,2}|[ivx]{1,5})\s*[-–—:.]?$").unwrap());
 static RE_ANEXO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?i:anexo|ap[eê]ndice)\s+(?:[A-Z]|[IVX]{1,5}|\d{1,2})\s*(?:[-–—:.]|$)").unwrap());
-/// "D’ Ambrósio" → "D'Ambrósio".
+/// "D’ Exemplo" → "D'Exemplo".
 static RE_APOSTROFO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([DdLlOo])['’]\s+").unwrap());
 static RE_LISTA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?i)listas? de (ilustra|figura|tabela|quadro|gr[aá]fico|sigla|abrevia|s[ií]mbolo)\S*(\s\S+){0,3}$").unwrap());
 static RE_LEGENDA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\S+\s+[\d.]*\d(\s*[-–—:.]\s*)\S").unwrap());

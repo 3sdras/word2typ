@@ -132,7 +132,7 @@ fn abnt_legendas() {
 #[test]
 fn abnt_tcc_word() {
     let mut meta = Metadados::default();
-    meta.autores = vec!["ANA MARIA DOS SANTOS".into(), "JOÃO PEDRO DA SILVA".into()];
+    meta.autores = vec!["FULANA DOS EXEMPLOS".into(), "BELTRANO DE TAL".into()];
     meta.instituicao = Some("UNIVERSIDADE FEDERAL DE EXEMPLO (UFE)".into());
     meta.local = Some("CIDADE – GO".into());
     meta.ano = Some(2026);
