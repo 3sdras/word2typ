@@ -1409,7 +1409,7 @@ pub fn converter_word(entrada: &Path, pasta: Option<&Path>, fonte: &str) -> Resu
         avisos.push("Não achei a seção de referências.".into());
     }
     avisos.push("As referências ficaram com o texto original: só o espaçamento e o alinhamento seguem a NBR 6023.".into());
-    avisos.push("Ao abrir, o Word pergunta se deve atualizar os campos: responda Sim, para refazer o sumário e as listas automáticas.".into());
+    avisos.push("Ao abrir, o Word pergunta se deve atualizar o sumário e as listas: responda Sim e, se ele der a escolha, marque \"Atualizar a tabela inteira\" (só os números de página não basta).".into());
     avisos.insert(0, format!("Formatados: {} título(s), {} citação(ões) longa(s), {} legenda(s), {} tabela(s) no padrão do IBGE.", s.titulos, s.citacoes, s.legendas, s.ibge));
     Ok(ResultadoWord { docx, avisos })
 }

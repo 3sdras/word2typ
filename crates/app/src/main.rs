@@ -60,12 +60,6 @@ struct Recompilado {
     paginas: usize,
 }
 
-#[derive(Serialize)]
-struct Propriedades {
-    titulo: Option<String>,
-    autor: Option<String>,
-}
-
 fn pasta_padrao(entrada: &Path) -> PathBuf {
     let nome = entrada.file_stem().unwrap_or_default().to_string_lossy();
     entrada.with_file_name(format!("{nome}-typst"))
@@ -129,6 +123,24 @@ async fn converter(estado: State<'_, Estado>, pedido: Pedido) -> Result<Resposta
     })
 }
 
+#[derive(Serialize)]
+struct RespostaWord {
+    docx: String,
+    avisos: Vec<String>,
+}
+
+/// Gera um .docx novo na ABNT; sem pasta, fica ao lado do original.
+#[tauri::command]
+async fn converter_word(entrada: String, pasta: Option<String>, fonte: String) -> Result<RespostaWord, String> {
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        word2typ_core::word::converter_word(Path::new(&entrada), pasta.as_deref().map(Path::new), &fonte)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| texto_erro(e.into()))?;
+    Ok(RespostaWord { docx: r.docx.display().to_string(), avisos: r.avisos })
+}
+
 /// PNG de uma página (a partir de 0) como `data:` URL.
 #[tauri::command]
 async fn pagina(estado: State<'_, Estado>, n: usize, escala: Option<f32>) -> Result<String, String> {
@@ -149,12 +161,6 @@ async fn fontes() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(word2typ_core::compile::fontes_disponiveis)
         .await
         .unwrap_or_default()
-}
-
-#[tauri::command]
-fn propriedades(caminho: String) -> Propriedades {
-    let p = word2typ_core::docx::propriedades(Path::new(&caminho));
-    Propriedades { titulo: p.titulo, autor: p.autor }
 }
 
 #[tauri::command]
@@ -324,9 +330,9 @@ fn main() {
         .manage(Estado::default())
         .invoke_handler(tauri::generate_handler![
             converter,
+            converter_word,
             pagina,
             fontes,
-            propriedades,
             ler_texto,
             salvar_e_recompilar,
             versao_pandoc,

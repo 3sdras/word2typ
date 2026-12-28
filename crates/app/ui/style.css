@@ -233,6 +233,15 @@ textarea { resize: vertical; }
 /* Warnings */
 .aviso { padding: 10px 12px; margin-bottom: 8px; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--c-atencao); border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
 
+/* Resultado em Word */
+.word-res { max-width: 640px; margin: 16px auto; }
+.word-res h1 { font-size: 20px; }
+.word-res h2 { font-size: 15px; margin: 24px 0 10px; }
+.word-res strong { overflow-wrap: anywhere; }
+.word-acoes { display: flex; gap: 8px; }
+.word-pdf { margin-top: 24px; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.word-pdf p { margin: 4px 0 12px; }
+
 /* Diálogo "Sobre" */
 .dialogo { width: min(820px, 92vw); max-height: 86vh; border: 1px solid var(--border); border-radius: 12px; padding: 20px 24px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); overflow: auto; }
 .dialogo::backdrop { background: rgba(15, 20, 28, .45); }

@@ -58,6 +58,10 @@
               <strong>ABNT</strong>
               <span class="small muted">Trabalhos acadêmicos formais (TCC, dissertação, tese, projeto, relatório, artigo) nas normas da ABNT</span>
             </button>
+            <button type="button" class="opt-card" role="radio" data-modo="word" aria-checked="false">
+              <strong>Ajustar o meu Word</strong>
+              <span class="small muted">Gera um novo .docx com a formatação da ABNT, para continuar editando no Word. O original não é alterado.</span>
+            </button>
           </div>
         </section>
 
@@ -69,6 +73,14 @@
             <button type="button" role="radio" data-nivel="generoso" aria-checked="false">Generoso</button>
           </div>
           <p id="nivel-explica" class="small muted"></p>
+        </section>
+
+        <section class="panel-section" id="sec-word" hidden>
+          <h2>Documento Word</h2>
+          <div class="field">
+            <label class="field-label" for="f-fonte-word">Fonte</label>
+            <select id="f-fonte-word"><option>Times New Roman</option><option>Arial</option></select>
+          </div>
         </section>
 
         <section class="panel-section" id="sec-abnt" hidden>
@@ -93,6 +105,7 @@
           <details class="meta" id="meta-details">
             <summary>Capa e folha de rosto</summary>
             <div class="meta-grid">
+              <p class="small muted">Preencha só o que quiser mudar: campo vazio usa o que está na capa do Word.</p>
               <div class="field" data-meta="titulo"><label class="field-label" for="m-titulo">Título</label><input id="m-titulo" type="text"></div>
               <div class="field" data-meta="subtitulo"><label class="field-label" for="m-subtitulo">Subtítulo</label><input id="m-subtitulo" type="text"></div>
               <div class="field" data-meta="autor"><label class="field-label" for="m-autor">Autor(a)</label><input id="m-autor" type="text">
@@ -137,12 +150,30 @@
       </div>
 
       <div id="vazio" class="empty-main">
-        <h1>Do Word ao Typst em três passos</h1>
+        <h1>Formate o seu Word em três passos</h1>
         <ol class="steps">
           <li><span class="step-n">1</span><div><strong>Escolha o arquivo</strong><br><span class="muted">Arraste um .docx para a barra lateral ou clique para localizá-lo.</span></div></li>
-          <li><span class="step-n">2</span><div><strong>Defina o formato</strong><br><span class="muted">ferrmat para documentos informais (apostilas, notas de aula); ABNT para TCC, dissertação, tese e demais trabalhos acadêmicos.</span></div></li>
+          <li><span class="step-n">2</span><div><strong>Defina o formato</strong><br><span class="muted">ferrmat para documentos informais (apostilas, notas de aula); ABNT para TCC, dissertação, tese e demais trabalhos acadêmicos; ou só ajuste o seu Word à ABNT.</span></div></li>
           <li><span class="step-n">3</span><div><strong>Converta e ajuste</strong><br><span class="muted">Confira a prévia, revise as caixas sugeridas e edite o código Typst se quiser.</span></div></li>
         </ol>
+      </div>
+
+      <div id="resultado-word" class="scroll-pad" hidden>
+        <div class="word-res">
+          <h1>O seu Word novo está pronto</h1>
+          <p><strong id="word-nome"></strong><br><span id="word-pasta" class="small muted"></span></p>
+          <div class="word-acoes">
+            <button type="button" class="btn btn-primary" id="btn-word-abrir">Abrir no Word</button>
+            <button type="button" class="btn" id="btn-word-mostrar">Mostrar na pasta</button>
+          </div>
+          <h2>Confira no arquivo</h2>
+          <div id="word-avisos"></div>
+          <div class="word-pdf">
+            <strong>Quer o trabalho em PDF?</strong>
+            <p class="muted">O word2typ também monta o PDF na ABNT a partir do seu arquivo original, com capa, folha de rosto e sumário feitos por ele.</p>
+            <button type="button" class="btn" id="btn-word-pdf">Ver este trabalho em PDF</button>
+          </div>
+        </div>
       </div>
 
       <div id="resultado" hidden>

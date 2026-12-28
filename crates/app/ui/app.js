@@ -30,9 +30,9 @@ const state = {
   fontes: [],
   meta: Object.fromEntries(META_CAMPOS.map((k) => [k, ''])),
   coautores: [], // autores além do primeiro, um por campo
-  auto: { titulo: false, autor: false }, // campo preenchido automaticamente pelas propriedades
   convertendo: false,
   resultado: null,
+  resultadoWord: null, // { entrada, docx, avisos }
   resModo: null,
   sugestoes: [],
   escolhas: {},
@@ -104,14 +104,15 @@ function renderFormato() {
   $('nivel-explica').textContent = NIVEIS[state.nivel];
   $('sec-ferrmat').hidden = state.modo !== 'ferrmat';
   $('sec-abnt').hidden = state.modo !== 'abnt';
+  $('sec-word').hidden = state.modo !== 'word';
   $$('[data-meta]').forEach((el) => { el.hidden = !metaVisivel(el.dataset.meta); });
 }
 
 function renderBotao() {
   const b = $('btn-converter');
-  b.disabled = state.convertendo || !state.arquivo || !state.pandoc;
+  b.disabled = state.convertendo || !state.arquivo || (state.modo !== 'word' && !state.pandoc);
   $('btn-converter').querySelector('.spinner').hidden = !state.convertendo;
-  $('btn-converter-texto').textContent = state.convertendo ? 'Convertendo…' : 'Converter';
+  $('btn-converter-texto').textContent = state.convertendo ? 'Convertendo…' : state.modo === 'word' ? 'Gerar novo Word' : 'Converter';
 }
 
 function renderErro() {
@@ -121,8 +122,17 @@ function renderErro() {
 
 function renderResultado() {
   const r = state.resultado;
-  $('vazio').hidden = !!r;
-  $('resultado').hidden = !r;
+  const w = state.resultadoWord;
+  $('vazio').hidden = !!(r || w);
+  $('resultado-word').hidden = !w;
+  $('resultado').hidden = !r || !!w;
+  if (w) {
+    $('word-nome').textContent = nomeArquivo(w.docx);
+    $('word-pasta').textContent = pastaDe(w.docx);
+    $('word-avisos').replaceChildren(...w.avisos.map((a) => h('div', { class: 'aviso' }, a)));
+    $('btn-word-pdf').disabled = state.convertendo || !state.pandoc;
+    return;
+  }
   if (!r) return;
   const n = state.paginas;
   $('res-status').textContent = `${nomeArquivo(r.typ)} · ${n} ${n === 1 ? 'página' : 'páginas'}`;
@@ -334,6 +344,7 @@ async function converter(escolhas) {
       },
     });
     state.resultado = r;
+    state.resultadoWord = null;
     $('btn-abrir-obs').disabled = !r.observacoes;
     state.resModo = state.modo;
     state.sugestoes = r.sugestoes || [];
@@ -348,6 +359,34 @@ async function converter(escolhas) {
     state.convertendo = false;
     render();
   }
+}
+
+async function converterWord() {
+  if (!state.arquivo || state.convertendo) return;
+  state.erro = null;
+  state.convertendo = true;
+  render();
+  const entrada = state.arquivo;
+  try {
+    const r = await invoke('converter_word', { entrada, pasta: state.pasta, fonte: $('f-fonte-word').value });
+    state.resultadoWord = { entrada, ...r };
+    $('resultado-word').scrollTop = 0;
+  } catch (e) {
+    mostrarErro(e);
+  } finally {
+    state.convertendo = false;
+    render();
+  }
+}
+
+/** Do resultado em Word para o PDF: mesmo arquivo original, modo ABNT. */
+async function verEmPdf() {
+  const { entrada } = state.resultadoWord;
+  if (state.arquivo !== entrada) selecionarArquivo(entrada);
+  state.modo = 'abnt';
+  state.escolhas = {};
+  state.aba = 'previa';
+  await converter();
 }
 
 async function salvarERecompilar() {
@@ -369,33 +408,18 @@ async function salvarERecompilar() {
 
 /* ---------- arquivo ---------- */
 
-function preencherAuto(campo, valor) {
-  if (!valor) return;
-  if (!state.meta[campo] || state.auto[campo]) {
-    state.meta[campo] = valor;
-    state.auto[campo] = true;
-    $('m-' + campo).value = valor;
-  }
-}
-
-async function selecionarArquivo(caminho) {
+function selecionarArquivo(caminho) {
   state.arquivo = caminho;
   state.escolhas = {};
   state.sugestoes = [];
   state.erro = null;
   renderArquivo(); renderBotao(); renderErro();
-  try {
-    const p = await invoke('propriedades', { caminho });
-    if (state.arquivo !== caminho || !p) return;
-    preencherAuto('titulo', p.titulo);
-    preencherAuto('autor', p.autor);
-  } catch (_) { /* propriedades são opcionais */ }
 }
 
 async function escolherArquivo() {
   await tentar(async () => {
     const c = await tauri.dialog.open({ multiple: false, filters: [{ name: 'Word', extensions: ['docx'] }] });
-    if (typeof c === 'string') await selecionarArquivo(c);
+    if (typeof c === 'string') selecionarArquivo(c);
   });
 }
 
@@ -412,7 +436,6 @@ function carregarPersistidos() {
   let salvo = {};
   try { salvo = JSON.parse(localStorage.getItem('word2typ.meta') || '{}'); } catch (_) { /* ignora */ }
   for (const k of META_PERSISTE) if (typeof salvo[k] === 'string') state.meta[k] = salvo[k];
-  state.meta.ano = String(new Date().getFullYear());
   for (const k of META_CAMPOS) $('m-' + k).value = state.meta[k];
 }
 
@@ -443,7 +466,7 @@ function ligarEventos() {
     if (state.modo === b.dataset.modo) return;
     state.modo = b.dataset.modo;
     state.escolhas = {}; // escolhas valem só para o modo/arquivo atuais
-    renderFormato();
+    renderFormato(); renderBotao();
   }));
   $$('.segmented button').forEach((b) => b.addEventListener('click', () => { state.nivel = b.dataset.nivel; renderFormato(); }));
   $('f-tipo').addEventListener('change', (e) => { state.tipo = e.target.value; renderFormato(); });
@@ -452,7 +475,6 @@ function ligarEventos() {
   for (const k of META_CAMPOS) {
     $('m-' + k).addEventListener('input', (e) => {
       state.meta[k] = e.target.value;
-      if (k in state.auto) state.auto[k] = false;
       if (META_PERSISTE.includes(k)) persistirMeta();
     });
   }
@@ -464,7 +486,10 @@ function ligarEventos() {
     campos[campos.length - 1]?.focus();
   });
 
-  $('btn-converter').addEventListener('click', () => converter());
+  $('btn-converter').addEventListener('click', () => (state.modo === 'word' ? converterWord() : converter()));
+  $('btn-word-abrir').addEventListener('click', () => tentar(() => invoke('abrir', { caminho: state.resultadoWord.docx })));
+  $('btn-word-mostrar').addEventListener('click', () => tentar(() => invoke('mostrar_na_pasta', { caminho: state.resultadoWord.docx })));
+  $('btn-word-pdf').addEventListener('click', verEmPdf);
   $('erro-fechar').addEventListener('click', () => { state.erro = null; renderErro(); });
 
   $('btn-abrir-pdf').addEventListener('click', () => tentar(() => invoke('abrir', { caminho: state.resultado.pdf })));
@@ -551,7 +576,7 @@ async function iniciar() {
   try {
     const inicial = await invoke('arquivo_inicial');
     if (inicial) {
-      await selecionarArquivo(inicial);
+      selecionarArquivo(inicial);
       converter();
     }
   } catch (e) { mostrarErro(e); }

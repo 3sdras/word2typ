@@ -58,6 +58,8 @@ Referências: as que seguem os padrões que o word2typ lê vão para `referencia
 
 ### Saída para Word (`--modo word`)
 
+Na interface, é a opção "Ajustar o meu Word". No terminal:
+
 ```sh
 word2typ tcc.docx --modo word
 ```
