@@ -41,6 +41,11 @@ fn registrar(tipo: &'static str, texto: &str, busca: Option<String>) -> usize {
     })
 }
 
+/// Textos registrados desde `iniciar`, que saem da lista.
+pub(crate) fn tirar() -> Vec<String> {
+    REGS.with(|r| r.borrow_mut().drain(..).map(|x| x.texto).collect())
+}
+
 /// Marca provisória; `numerar` a troca pelo número definitivo.
 fn marca(k: usize) -> String {
     format!("W2T-?{k}?")

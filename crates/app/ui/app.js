@@ -23,7 +23,9 @@ const state = {
   pandoc: undefined,
   arquivo: null,
   pasta: null,
-  modo: 'ferrmat',
+  doc: 'didatico', // ou 'academico'
+  saida: 'abnt', // do acadêmico: 'abnt' (PDF) ou 'word'
+  get modo() { return this.doc === 'didatico' ? 'ferrmat' : this.saida; },
   nivel: 'equilibrado',
   tipo: 'tcc',
   fonte: '',
@@ -32,11 +34,12 @@ const state = {
   coautores: [], // autores além do primeiro, um por campo
   convertendo: false,
   resultado: null,
-  resultadoWord: null, // { entrada, docx, avisos }
+  resultadoWord: null, // { entrada, docx, relatorio }
   resModo: null,
   sugestoes: [],
   escolhas: {},
-  avisos: [],
+  relatorio: [], // { nivel, texto, itens }
+  avisos: [], // do compilador Typst
   paginas: 0,
   erro: null,
   aba: 'previa',
@@ -99,12 +102,15 @@ function metaVisivel(campo) {
 }
 
 function renderFormato() {
-  $$('.opt-card').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.modo === state.modo)));
+  $$('[data-doc]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.doc === state.doc)));
+  $$('[data-saida]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.saida === state.saida)));
   $$('.segmented button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.nivel === state.nivel)));
   $('nivel-explica').textContent = NIVEIS[state.nivel];
   $('sec-ferrmat').hidden = state.modo !== 'ferrmat';
-  $('sec-abnt').hidden = state.modo !== 'abnt';
-  $('sec-word').hidden = state.modo !== 'word';
+  const academico = state.doc === 'academico';
+  $('campo-tipo').hidden = $('sec-saida').hidden = $('sec-abnt').hidden = !academico;
+  $('f-fonte').hidden = $('meta-details').hidden = state.modo === 'word';
+  $('f-fonte-word').hidden = state.modo !== 'word';
   $$('[data-meta]').forEach((el) => { el.hidden = !metaVisivel(el.dataset.meta); });
 }
 
@@ -129,7 +135,7 @@ function renderResultado() {
   if (w) {
     $('word-nome').textContent = nomeArquivo(w.docx);
     $('word-pasta').textContent = pastaDe(w.docx);
-    $('word-avisos').replaceChildren(...w.avisos.map((a) => h('div', { class: 'aviso' }, a)));
+    montarRelatorio($('word-relatorio'), w.relatorio);
     $('btn-word-pdf').disabled = state.convertendo || !state.pandoc;
     return;
   }
@@ -144,12 +150,13 @@ function renderResultado() {
 
 function renderAbas() {
   const nCaixas = state.resModo === 'ferrmat' ? state.sugestoes.length : 0;
-  const rot = { previa: 'Prévia', caixas: 'Caixas', codigo: 'Código', avisos: 'Avisos' };
+  const rot = { previa: 'Prévia', caixas: 'Caixas', codigo: 'Código', avisos: 'Relatório' };
   for (const k of Object.keys(rot)) {
     const tab = $('tab-' + k);
     tab.setAttribute('aria-selected', String(state.aba === k));
     tab.textContent = k === 'caixas' && nCaixas ? `Caixas (${nCaixas})` : rot[k];
-    if (k === 'avisos' && state.avisos.length) tab.append(h('span', { class: 'count' }, String(state.avisos.length)));
+    const n = state.relatorio.filter((a) => a.nivel === 'corrigir').length;
+    if (k === 'avisos' && n) tab.append(h('span', { class: 'count' }, String(n)));
     $('painel-' + k).hidden = state.aba !== k;
   }
 }
@@ -164,7 +171,7 @@ function renderCaixas() {
   lista.replaceChildren();
   const ferrmat = state.resModo === 'ferrmat';
   $('caixas-barra').hidden = !ferrmat;
-  if (!ferrmat) { lista.append(h('div', { class: 'empty-note' }, 'As caixas só existem no modo ferrmat.')); return; }
+  if (!ferrmat) { lista.append(h('div', { class: 'empty-note' }, 'As caixas só existem no modo Ferrmat.')); return; }
   if (!state.sugestoes.length) { lista.append(h('div', { class: 'empty-note' }, 'Nenhuma caixa sugerida para este documento.')); return; }
   for (const s of state.sugestoes) {
     const f = funcaoInfo(s.funcao);
@@ -182,11 +189,33 @@ function renderCaixas() {
   }
 }
 
+const GRUPOS = [['corrigir', 'Corrija antes de entregar'], ['conferir', 'Confira'], ['feito', 'O que foi feito']];
+const ITENS_A_VISTA = 6;
+
+function montarRelatorio(alvo, achados) {
+  const lista = (itens) => h('ul', {}, ...itens.map((i) => h('li', {}, i)));
+  const grupos = GRUPOS.map(([nivel, titulo]) => [nivel, titulo, achados.filter((a) => a.nivel === nivel)]).filter((g) => g[2].length);
+  const n = (nivel) => achados.filter((a) => a.nivel === nivel).length;
+  alvo.className = 'rel';
+  alvo.replaceChildren(
+    h('p', { class: 'rel-resumo' }, n('corrigir') + n('conferir') ? `${n('corrigir')} a corrigir · ${n('conferir')} a conferir` : 'Nada a corrigir ou conferir.'),
+    h('p', { class: 'small muted' }, 'Feito por regras, sem inteligência artificial. Pode errar ou deixar passar algo: a decisão é sua.'),
+    ...grupos.flatMap(([nivel, titulo, deste]) => [
+      h('h3', {}, titulo),
+      ...deste.map((a) => h('div', { class: `aviso ${nivel}` }, a.texto,
+        a.itens.length ? lista(a.itens.slice(0, ITENS_A_VISTA)) : null,
+        a.itens.length > ITENS_A_VISTA
+          ? h('details', {}, h('summary', {}, `Mostrar mais ${a.itens.length - ITENS_A_VISTA}`), lista(a.itens.slice(ITENS_A_VISTA)))
+          : null)),
+    ]));
+}
+
 function renderAvisos() {
-  const lista = $('avisos-lista');
-  lista.replaceChildren();
-  if (!state.avisos.length) { lista.append(h('div', { class: 'empty-note' }, 'Nenhum aviso.')); return; }
-  state.avisos.forEach((a) => lista.append(h('div', { class: 'aviso' }, a)));
+  if (state.resModo === 'ferrmat' && !state.relatorio.length && !state.avisos.length) {
+    $('avisos-lista').replaceChildren(h('div', { class: 'empty-note' }, 'A conversão não deu avisos. A conferência das normas só é feita em trabalho acadêmico.'));
+    return;
+  }
+  montarRelatorio($('avisos-lista'), [...state.relatorio, ...state.avisos.map((texto) => ({ nivel: 'conferir', texto, itens: [] }))]);
 }
 
 function codigoModificado() { return $('codigo').value !== state.codigoOriginal; }
@@ -350,8 +379,10 @@ async function converter(escolhas) {
     state.sugestoes = r.sugestoes || [];
     for (const s of state.sugestoes) if (!(s.id in state.escolhas)) state.escolhas[s.id] = !!s.aceita;
     await carregarCodigo();
+    state.relatorio = r.relatorio;
+    // O relatório aparece primeiro, se houver o que dizer; ao aplicar caixas, não.
+    if (!escolhas) state.aba = r.relatorio.length || r.avisos.length ? 'avisos' : 'previa';
     aplicarResultadoCompilacao(r.avisos, r.paginas);
-    if (state.aba === 'caixas' && state.resModo !== 'ferrmat') state.aba = 'previa';
     renderCaixas();
   } catch (e) {
     mostrarErro(e);
@@ -368,7 +399,7 @@ async function converterWord() {
   render();
   const entrada = state.arquivo;
   try {
-    const r = await invoke('converter_word', { entrada, pasta: state.pasta, fonte: $('f-fonte-word').value });
+    const r = await invoke('converter_word', { entrada, pasta: state.pasta, fonte: $('f-fonte-word').value, tipo: state.tipo });
     state.resultadoWord = { entrada, ...r };
     $('resultado-word').scrollTop = 0;
   } catch (e) {
@@ -383,10 +414,11 @@ async function converterWord() {
 async function verEmPdf() {
   const { entrada } = state.resultadoWord;
   if (state.arquivo !== entrada) selecionarArquivo(entrada);
-  state.modo = 'abnt';
+  state.doc = 'academico';
+  state.saida = 'abnt';
   state.escolhas = {};
-  state.aba = 'previa';
   await converter();
+  if (!state.resultadoWord) { state.aba = 'previa'; renderAbas(); } // quem clicou quer ver o PDF
 }
 
 async function salvarERecompilar() {
@@ -463,8 +495,8 @@ function ligarEventos() {
   $('btn-saida-reset').addEventListener('click', () => { state.pasta = null; renderArquivo(); });
 
   $$('.opt-card').forEach((b) => b.addEventListener('click', () => {
-    if (state.modo === b.dataset.modo) return;
-    state.modo = b.dataset.modo;
+    if (b.dataset.doc) state.doc = b.dataset.doc;
+    else state.saida = b.dataset.saida;
     state.escolhas = {}; // escolhas valem só para o modo/arquivo atuais
     renderFormato(); renderBotao();
   }));

@@ -12,14 +12,16 @@ use std::sync::LazyLock;
 
 use anyhow::{Context, Result};
 use regex::Regex;
+use serde_json::{json, Value};
 
-use crate::abnt::{ano_da_linha, classificar, nivel_do_estilo, Especial};
+use crate::abnt::{ano_da_linha, classificar, nivel_do_estilo, Especial, TipoAbnt};
 use crate::comum::{e_fonte_ou_nota, partes_de_legenda};
+use crate::relatorio::{self, Achado, Nivel, Texto};
 use crate::xml::{self, El, No};
 
 pub struct ResultadoWord {
     pub docx: PathBuf,
-    pub avisos: Vec<String>,
+    pub relatorio: Vec<Achado>,
 }
 
 // Estilos próprios (id e nome no Word).
@@ -47,6 +49,8 @@ static RE_NUMERO: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_CAPITULO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?i)cap[ií]tulo\s+(\d{1,2}|[ivx]{1,5})\s*[-–—:.]?$").unwrap());
 static RE_ANEXO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?i:anexo|ap[eê]ndice)\s+(?:[A-Z]|[IVX]{1,5}|\d{1,2})\s*(?:[-–—:.]|$)").unwrap());
+/// "D’ Ambrósio" → "D'Ambrósio".
+static RE_APOSTROFO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b([DdLlOo])['’]\s+").unwrap());
 static RE_LISTA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?i)listas? de (ilustra|figura|tabela|quadro|gr[aá]fico|sigla|abrevia|s[ií]mbolo)\S*(\s\S+){0,3}$").unwrap());
 static RE_LEGENDA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\S+\s+[\d.]*\d(\s*[-–—:.]\s*)\S").unwrap());
 
@@ -92,6 +96,66 @@ fn texto(e: &El) -> String {
     let mut s = String::new();
     juntar_texto(e, &mut s);
     s
+}
+
+/// Parágrafo na AST do pandoc, para os reconhecedores de citações e
+/// referências. Trechos: (negrito, texto).
+pub(crate) fn paragrafo_ast(trechos: &[(bool, String)]) -> Value {
+    let mut inl = Vec::new();
+    for (negrito, t) in trechos {
+        let t = RE_APOSTROFO.replace_all(t, "$1'");
+        let mut partes = Vec::new();
+        for (i, palavra) in t.split(char::is_whitespace).enumerate() {
+            if i > 0 {
+                partes.push(json!({"t": "Space"}));
+            }
+            if !palavra.is_empty() {
+                partes.push(json!({"t": "Str", "c": palavra}));
+            }
+        }
+        if *negrito {
+            inl.push(json!({"t": "Strong", "c": partes}));
+        } else {
+            inl.extend(partes);
+        }
+    }
+    json!({"t": "Para", "c": inl})
+}
+
+fn trechos(e: &El, out: &mut Vec<(bool, String)>) {
+    for f in e.els().filter(|f| !alheio(&f.nome)) {
+        if f.nome == "w:r" {
+            let b = f.filho("w:rPr").and_then(|r| r.filho("w:b")).is_some_and(|b| !matches!(b.attr("w:val"), Some("0" | "false")));
+            match out.last_mut() {
+                Some(u) if u.0 == b => u.1.push_str(&texto(f)),
+                _ => out.push((b, texto(f))),
+            }
+        } else {
+            trechos(f, out);
+        }
+    }
+}
+
+/// Guarda os parágrafos de `e` (ele mesmo ou os de dentro) para a conferência.
+fn guardar(e: &El, referencias: bool, t: &mut Texto) {
+    if matches!(e.nome.as_str(), "mc:Fallback" | "w:del") {
+        return;
+    }
+    if e.nome == "w:p" {
+        let mut tr = Vec::new();
+        trechos(e, &mut tr);
+        if tr.iter().any(|x| !x.1.trim().is_empty()) {
+            let p = paragrafo_ast(&tr);
+            if referencias {
+                t.referencias.push(p);
+            } else {
+                t.corpo.push(p);
+                t.corrido.push_str(&texto(e));
+                t.corrido.push('\n');
+            }
+        }
+    }
+    e.els().for_each(|f| guardar(f, referencias, t));
 }
 
 /// Troca os caracteres [ini, fim) do texto do parágrafo por `novo`, mexendo só
@@ -564,6 +628,7 @@ struct Estado {
     flutuantes: usize,
     listas_a_mao: usize,
     sem_fonte: Vec<String>,
+    lido: Texto,
 }
 
 /// Uma linha de legenda por ilustração: "Figura 1 - X" → "Figura 1 – X" (14724, 5.8).
@@ -739,6 +804,11 @@ fn formatar_lista(blocos: Vec<No>, est: &Estilos, sem_estilos: bool, s: &mut Est
         };
         let titulo_antes = std::mem::take(&mut s.titulo_antes);
         match tipo {
+            Tipo::Legenda => s.lido.legendas.push(texto(e).trim().to_string()),
+            Tipo::Outro | Tipo::Sumario | Tipo::Titulo(_) | Tipo::SemNumero(_) => {}
+            _ => guardar(e, s.referencias, &mut s.lido),
+        }
+        match tipo {
             Tipo::Outro => {
                 if e.nome == "w:sdt" && !e.algum(&|x| x.nome == "w:instrText" && x.filhos.iter().any(|c| matches!(c, No::Cru(t) if t.contains("TOC ")))) {
                     if let Some(c) = e.filho_mut("w:sdtContent") {
@@ -796,7 +866,7 @@ fn formatar_lista(blocos: Vec<No>, est: &Estilos, sem_estilos: bool, s: &mut Est
                 }
                 let mut extras = Vec::new();
                 if titulo_antes && nivel > 1 {
-                    extras.push(el("w:spacing", &[("w:before", "0"), ("w:after", "420"), ("w:line", "360"), ("w:lineRule", "auto")]));
+                    extras.push(el("w:spacing", &[("w:before", "0")]));
                 }
                 dar_estilo(e, &format!("#titulo{nivel}"), &[], extras);
                 s.titulos += 1;
@@ -828,7 +898,7 @@ fn formatar_lista(blocos: Vec<No>, est: &Estilos, sem_estilos: bool, s: &mut Est
                 s.legendas += 1;
                 let fonte = tipos[i + 1..].iter().take(4).take_while(|x| !matches!(x, Tipo::Legenda | Tipo::Titulo(_))).any(|x| *x == Tipo::Fonte);
                 if !fonte {
-                    s.sem_fonte.push(t.split_whitespace().take(2).collect::<Vec<_>>().join(" ").trim_end_matches(['-', '–', ':', '.']).to_string());
+                    s.sem_fonte.push(relatorio::curta(&t));
                 }
             }
             Tipo::Fonte => {
@@ -942,7 +1012,14 @@ fn largura_do_indicativo(nivel: usize) -> u32 {
 }
 
 /// Troca as definições dos estilos; devolve o id de cada `#marca` usada no texto.
-fn refazer_estilos(raiz: &mut El, fonte: &str, num_id: &str) -> HashMap<String, String> {
+fn refazer_estilos(raiz: &mut El, fonte: &str, num_id: &str, tipo: TipoAbnt) -> HashMap<String, String> {
+    // Artigo (NBR 6022, 6.1) e relatório técnico (NBR 10719, 5.1): espaço simples.
+    let simples = matches!(tipo, TipoAbnt::Artigo | TipoAbnt::Relatorio);
+    let base = if simples { Formato { linha: 240, ..BASE } } else { BASE };
+    // Uma linha em branco entre o título e o texto.
+    let branco = if simples { 280 } else { 420 };
+    // Artigo é corrido: os títulos não abrem página.
+    let abre_pagina = || (tipo != TipoAbnt::Artigo).then(|| el("w:pageBreakBefore", &[]));
     let f = quick_xml::escape::escape(fonte).into_owned();
     let fontes = || el("w:rFonts", &[("w:ascii", &f), ("w:hAnsi", &f), ("w:eastAsia", &f), ("w:cs", &f)]);
     for e in raiz.els_mut().filter(|e| e.nome == "w:style") {
@@ -1012,23 +1089,24 @@ fn refazer_estilos(raiz: &mut El, fonte: &str, num_id: &str) -> HashMap<String, 
             v("w:outlineLvl", &(n - 1).to_string()),
         ];
         if n == 1 {
-            extras.push(el("w:pageBreakBefore", &[]));
+            extras.extend(abre_pagina());
         }
-        let fmt = Formato { antes: if n == 1 { 0 } else { 420 }, depois: 420, esquerda: l, primeira: -(l as i32), alinhar: "left", negrito, italico, caixa_alta, ..BASE };
+        let antes = if n == 1 && tipo != TipoAbnt::Artigo { 0 } else { branco };
+        let fmt = Formato { antes, depois: branco, esquerda: l, primeira: -(l as i32), alinhar: "left", negrito, italico, caixa_alta, ..base };
         novos.push((format!("#titulo{n}"), estilo(&format!("Heading{n}"), &format!("heading {n}"), fmt, extras)));
-        let fmt = Formato { alinhar: "left", negrito, italico, caixa_alta, ..BASE };
+        let fmt = Formato { alinhar: "left", negrito, italico, caixa_alta, ..base };
         let tab = el("w:tabs", &[]).com(vec![el("w:tab", &[("w:val", "right"), ("w:leader", "dot"), ("w:pos", &MANCHA.to_string())])]);
         novos.push((format!("#sumario{n}"), estilo(&format!("TOC{n}"), &format!("toc {n}"), fmt, vec![tab])));
     }
-    let nova = || vec![el("w:keepNext", &[]), el("w:pageBreakBefore", &[])];
-    let sem = || Formato { depois: 420, alinhar: "center", negrito: true, caixa_alta: true, ..BASE };
+    let nova = || std::iter::once(el("w:keepNext", &[])).chain(abre_pagina()).collect::<Vec<_>>();
+    let sem = || Formato { antes: if tipo == TipoAbnt::Artigo { branco } else { 0 }, depois: branco, alinhar: "center", negrito: true, caixa_alta: true, ..base };
     let mut com_nivel = nova();
     com_nivel.push(v("w:outlineLvl", "0"));
     let menor = || Formato { linha: 240, corpo: 20, alinhar: "center", ..BASE };
     novos.extend([
         ("#legenda".into(), estilo("Caption", "caption", Formato { antes: 240, depois: 60, ..menor() }, vec![el("w:keepNext", &[])])),
         ("#nota".into(), estilo("FootnoteText", "footnote text", Formato { esquerda: 142, primeira: -142, alinhar: "both", ..menor() }, vec![])),
-        (TEXTO.into(), estilo(TEXTO, "ABNT Texto", Formato { primeira: 709, ..BASE }, vec![])),
+        (TEXTO.into(), estilo(TEXTO, "ABNT Texto", Formato { primeira: 709, ..base }, vec![])),
         (CITACAO.into(), estilo(CITACAO, "ABNT Citação longa", Formato { esquerda: 2268, antes: 240, depois: 240, alinhar: "both", ..menor() }, vec![])),
         (FONTE.into(), estilo(FONTE, "ABNT Fonte", Formato { antes: 60, depois: 240, ..menor() }, vec![])),
         (REFERENCIA.into(), estilo(REFERENCIA, "ABNT Referência", Formato { linha: 240, depois: 240, alinhar: "left", ..BASE }, vec![])),
@@ -1174,7 +1252,22 @@ fn destino(entrada: &Path, pasta: Option<&Path>) -> PathBuf {
 }
 
 /// Gera um .docx novo, com a formatação da ABNT; o original não é alterado.
-pub fn converter_word(entrada: &Path, pasta: Option<&Path>, fonte: &str) -> Result<ResultadoWord> {
+/// A cópia formatada, ainda não gravada.
+struct Formatado {
+    original: zip::ZipArchive<std::fs::File>,
+    partes: HashMap<&'static str, String>,
+    /// Sobre o trabalho (vale também para o PDF).
+    trabalho: Vec<Achado>,
+    /// Sobre este arquivo.
+    arquivo: Vec<Achado>,
+}
+
+/// Confere o texto do Word, sem gravar nada.
+pub fn conferir(entrada: &Path, tipo: TipoAbnt) -> Result<Vec<Achado>> {
+    Ok(formatar(entrada, "Times New Roman", tipo)?.trabalho)
+}
+
+fn formatar(entrada: &Path, fonte: &str, tipo: TipoAbnt) -> Result<Formatado> {
     let arquivo = std::fs::File::open(entrada).with_context(|| format!("arquivo não encontrado: {}", entrada.display()))?;
     let mut z = zip::ZipArchive::new(arquivo).context("o arquivo não é um .docx válido")?;
     let mut ler = |nome: &str| -> Result<Option<String>> {
@@ -1183,8 +1276,8 @@ pub fn converter_word(entrada: &Path, pasta: Option<&Path>, fonte: &str) -> Resu
         f.read_to_string(&mut s)?;
         Ok(Some(s))
     };
-    let mut partes: HashMap<&str, String> = HashMap::new();
-    let mut avisos = Vec::new();
+    let mut partes: HashMap<&'static str, String> = HashMap::new();
+    let mut trabalho = Vec::new();
 
     let mut doc = xml::ler(&ler("word/document.xml")?.context("o arquivo não é um .docx válido")?)?;
     let mut estilos_xml = xml::ler(&ler("word/styles.xml")?.unwrap_or_else(|| format!("{DECL}<w:styles {NS}></w:styles>")))?;
@@ -1201,17 +1294,23 @@ pub fn converter_word(entrada: &Path, pasta: Option<&Path>, fonte: &str) -> Resu
             .map_or(format!("Heading{n}"), |(id, _)| id.clone())
     };
     let num_id = numerar_titulos(numeracao_xml.filho_mut("w:numbering").context("numbering.xml malformado")?, &id_titulo);
-    let ids = refazer_estilos(estilos_xml.filho_mut("w:styles").context("styles.xml malformado")?, fonte, &num_id);
+    let ids = refazer_estilos(estilos_xml.filho_mut("w:styles").context("styles.xml malformado")?, fonte, &num_id, tipo);
 
     let corpo = doc.filho_mut("w:document").and_then(|d| d.filho_mut("w:body")).context("document.xml sem corpo")?;
     if corpo.tem("w:ins") || corpo.tem("w:del") {
-        avisos.push("Há alterações controladas pendentes no Word; aceite ou rejeite antes da entrega.".into());
+        trabalho.push(Achado::novo(Nivel::Corrigir, "Há alterações controladas pendentes no Word; aceite ou rejeite antes da entrega."));
     }
 
     // Capa e folha de rosto feitas à mão: até a última linha de ano do topo.
     let blocos = std::mem::take(&mut corpo.filhos);
     let textos: Vec<String> = blocos.iter().map(|n| n.el().filter(|e| e.nome == "w:p").map(texto).unwrap_or_default().trim().to_string()).collect();
     let especial = textos.iter().position(|t| sem_numero(t).is_some()).unwrap_or(textos.len());
+    let linhas: Vec<String> = textos
+        .iter()
+        .flat_map(|t| t.lines())
+        .map(|l| l.trim_start_matches(|c: char| !c.is_alphabetic()).trim_end().to_lowercase())
+        .filter(|l| !l.is_empty())
+        .collect();
     let topo = &textos[..especial.min(90)];
     let instituicao = topo.iter().position(|t| ["universidade", "faculdade", "centro universitário", "instituto federal"].iter().any(|i| t.to_lowercase().starts_with(i)));
     let anos: Vec<usize> = (0..topo.len()).filter(|&i| instituicao.is_some_and(|k| k < i) && ano_da_linha(&topo[i]).is_some()).collect();
@@ -1262,13 +1361,13 @@ pub fn converter_word(entrada: &Path, pasta: Option<&Path>, fonte: &str) -> Resu
     // Primeira página do texto: a numeração aparece a partir dela.
     let marca1 = "#titulo";
     let primeiro = corpo.filhos.iter().position(|n| n.el().and_then(|e| e.filho("w:pPr")).and_then(|p| p.val("w:pStyle")).is_some_and(|x| x.starts_with(marca1)));
-    if let Some(k) = primeiro {
+    if let Some(k) = primeiro.filter(|_| tipo != TipoAbnt::Artigo) {
         separar_secao(corpo, k);
     }
     secoes(corpo, &mut pagina);
     let mut quantas_antes = 0;
     let primeiro = corpo.filhos.iter().position(|n| n.el().and_then(|e| e.filho("w:pPr")).and_then(|p| p.val("w:pStyle")).is_some_and(|x| x.starts_with(marca1)));
-    if let Some(k) = primeiro {
+    if let Some(k) = primeiro.filter(|_| tipo != TipoAbnt::Artigo) {
         let mut antes = El { filhos: corpo.filhos[..k].to_vec(), ..Default::default() };
         secoes(&mut antes, &mut |_| quantas_antes += 1);
     }
@@ -1311,6 +1410,7 @@ pub fn converter_word(entrada: &Path, pasta: Option<&Path>, fonte: &str) -> Resu
         let mut notas = xml::ler(&t)?;
         notas.cada(&mut |n| {
             if matches!(n.nome.as_str(), "w:footnote" | "w:endnote") && n.attr("w:type").is_none() {
+                guardar(n, false, &mut s.lido);
                 for p in n.els_mut().filter(|e| e.nome == "w:p") {
                     limpar_trechos(p, false);
                     dar_estilo(p, &ids["#nota"], &["w:numPr"], vec![]);
@@ -1358,6 +1458,36 @@ pub fn converter_word(entrada: &Path, pasta: Option<&Path>, fonte: &str) -> Resu
     let c = ler("[Content_Types].xml")?.context(".docx sem tipos de conteúdo")?;
     partes.insert("[Content_Types].xml", c.replace("</Types>", &format!("{tipos}</Types>")));
 
+    trabalho.extend(relatorio::conferir(std::mem::take(&mut s.lido), &linhas, tipo));
+    if !s.sem_fonte.is_empty() {
+        trabalho.push(Achado::com(Nivel::Corrigir, format!("{} ilustração(ões) ou tabela(s) sem \"Fonte:\" abaixo (NBR 14724, 5.8 e 5.9). Se for de autoria própria, escreva isso na fonte.", s.sem_fonte.len()), std::mem::take(&mut s.sem_fonte)));
+    }
+    use Nivel::*;
+    let mut arquivo = vec![Achado::novo(Conferir, "Ao abrir, o Word pergunta se deve atualizar o sumário e as listas: responda Sim e, se ele der a escolha, marque \"Atualizar a tabela inteira\" (só os números de página não basta).")];
+    if !s.achou_texto {
+        arquivo.push(Achado::novo(Corrigir, "Nenhum título de seção foi reconhecido: a numeração de seções e de páginas não pôde ser feita. Use os estilos \"Título 1\", \"Título 2\"... no Word e converta de novo."));
+    } else if sem_estilos {
+        arquivo.push(Achado::novo(Conferir, "O Word não usa estilos de título; linhas curtas em negrito ou numeradas viraram títulos."));
+    }
+    if !s.trocados.is_empty() {
+        arquivo.push(Achado::com(Conferir, format!("{} título(s) mudaram de número. Acerte as menções a seções no texto.", s.trocados.len()), std::mem::take(&mut s.trocados)));
+    }
+    if s.listas_a_mao > 0 {
+        arquivo.push(Achado::novo(Conferir, format!("{} linha(s) de sumário ou de listas foram digitadas à mão: os números de página não se atualizam sozinhos. Troque pelo sumário automático do Word.", s.listas_a_mao)));
+    }
+    if s.flutuantes > 0 {
+        arquivo.push(Achado::novo(Conferir, format!("{} parágrafo(s) têm desenho ou caixa de texto flutuante, que pode ter saído do lugar com as novas margens.", s.flutuantes)));
+    }
+    if inicio > 0 {
+        arquivo.push(Achado::novo(Conferir, "Capa, folha de rosto e o que vem antes do primeiro título só tiveram a fonte e as margens ajustadas; veja a disposição."));
+    }
+    arquivo.push(Achado::novo(Conferir, "As referências ficaram com o texto original: só o espaçamento e o alinhamento seguem a NBR 6023."));
+    arquivo.push(Achado::novo(Feito, format!("Formatados: {} título(s), {} citação(ões) longa(s), {} legenda(s), {} tabela(s) no padrão do IBGE.", s.titulos, s.citacoes, s.legendas, s.ibge)));
+    Ok(Formatado { original: z, partes, trabalho, arquivo })
+}
+
+pub fn converter_word(entrada: &Path, pasta: Option<&Path>, fonte: &str, tipo: TipoAbnt) -> Result<ResultadoWord> {
+    let Formatado { original: mut z, mut partes, mut trabalho, arquivo } = formatar(entrada, fonte, tipo)?;
     let docx = destino(entrada, pasta);
     if let Some(p) = docx.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(p)?;
@@ -1381,35 +1511,6 @@ pub fn converter_word(entrada: &Path, pasta: Option<&Path>, fonte: &str) -> Resu
     }
     saida.finish()?;
 
-    if !s.achou_texto {
-        avisos.push("Nenhum título de seção foi reconhecido: a numeração de seções e de páginas não pôde ser feita. Use os estilos \"Título 1\", \"Título 2\"... no Word e converta de novo.".into());
-    } else if sem_estilos {
-        avisos.push("O Word não usa estilos de título; linhas curtas em negrito ou numeradas viraram títulos. Confira.".into());
-    }
-    if !s.trocados.is_empty() {
-        avisos.push(format!(
-            "{} título(s) mudaram de número: {}. Confira as menções a seções no texto.",
-            s.trocados.len(),
-            s.trocados.iter().take(6).cloned().collect::<Vec<_>>().join("; ")
-        ));
-    }
-    if !s.sem_fonte.is_empty() {
-        avisos.push(format!("Sem \"Fonte:\" abaixo (NBR 14724, 5.8 e 5.9): {}.", s.sem_fonte.join(", ")));
-    }
-    if s.listas_a_mao > 0 {
-        avisos.push(format!("{} linha(s) de sumário ou de listas foram digitadas à mão: os números de página não se atualizam sozinhos. Confira, ou troque pelo sumário automático do Word.", s.listas_a_mao));
-    }
-    if s.flutuantes > 0 {
-        avisos.push(format!("{} parágrafo(s) têm desenho ou caixa de texto flutuante, que pode ter saído do lugar com as novas margens. Confira.", s.flutuantes));
-    }
-    if inicio > 0 {
-        avisos.push("Capa, folha de rosto e o que vem antes do primeiro título só tiveram a fonte e as margens ajustadas; confira a disposição.".into());
-    }
-    if !s.achou_referencias {
-        avisos.push("Não achei a seção de referências.".into());
-    }
-    avisos.push("As referências ficaram com o texto original: só o espaçamento e o alinhamento seguem a NBR 6023.".into());
-    avisos.push("Ao abrir, o Word pergunta se deve atualizar o sumário e as listas: responda Sim e, se ele der a escolha, marque \"Atualizar a tabela inteira\" (só os números de página não basta).".into());
-    avisos.insert(0, format!("Formatados: {} título(s), {} citação(ões) longa(s), {} legenda(s), {} tabela(s) no padrão do IBGE.", s.titulos, s.citacoes, s.legendas, s.ibge));
-    Ok(ResultadoWord { docx, avisos })
+    trabalho.extend(arquivo);
+    Ok(ResultadoWord { docx, relatorio: relatorio::ordenar(trabalho) })
 }

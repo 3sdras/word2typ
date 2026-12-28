@@ -318,7 +318,7 @@ re!(RE_SECAO_NUM, r"^\d+(?:\.\d+)+\.?\s");
 re!(RE_NUMERACAO, r"^\s*\[\d+\]\s*");
 re!(RE_ANO_G, r"(?:^|[\s\[,(c\-–])\[?c?(1[5-9]\d\d|20\d\d)([a-z])?\??\]?(?:[.,;:)\s]|$)");
 re!(RE_SD, r"(?i)\[?s\.\s?d\.\]?");
-re!(RE_AUTORES_VIRG, r"(\p{Lu}[\p{L}'\-]+(?:\s\p{Lu}[\p{L}'\-]+)*),\s*((?:\p{Lu}\.\s?-?\s?)+(?:\s?(?:de|da|do|dos|das)\b\.?)?)(?:,\s*|\s+e\s+|\s*&\s*|$)");
+re!(RE_AUTORES_VIRG, r"(\p{Lu}[\p{L}'’\-]+(?:\s\p{Lu}[\p{L}'’\-]+)*),\s*((?:\p{Lu}\.\s?-?\s?)+(?:\s?(?:de|da|do|dos|das)\b\.?)?)(?:,\s*|\s+e\s+|\s*&\s*|$)");
 re!(RE_ENTRADA_TITULO, r"^(?:(?:A|O|AS|OS|UM|UMA|THE|AN?)\s+)?\p{Lu}{2,}[\p{Lu}'\-]*\s+[\p{Ll}\d]");
 // Só "e" minúsculo: "FRANÇA E SILVA, M." é um sobrenome.
 re!(RE_E_AUTOR, r"\s+e\s+(\p{Lu}{2,}[\p{Lu}\- ]*,)");
@@ -381,6 +381,7 @@ pub fn dobrar(s: &str) -> String {
             'ú' | 'ù' | 'û' | 'ü' => 'u',
             'ç' => 'c',
             'ñ' => 'n',
+            '’' => '\'',
             c => c,
         })
         .collect()
@@ -1032,8 +1033,8 @@ fn em_obra_maior(a: &mut Analisada, titulo: &str, resto: &str) -> bool {
 // Citações no texto
 // ---------------------------------------------------------------------------
 
-re!(RE_CIT_PAR, r"\(\s*([\p{L}'\- ;.&,]+?),?\s+(\d{4}[a-z]?)(?:,\s*p\.\s*(\d+(?:\s*[-–]\s*\d+)?))?\s*\)");
-re!(RE_CIT_NARR, r"\b(\p{Lu}[\p{L}'\-]+)(\s+et\s+al\.)?\s+\((\d{4}[a-z]?)(?:,\s*p\.\s*(\d+(?:\s*[-–]\s*\d+)?))?\s*\)");
+re!(RE_CIT_PAR, r"\(\s*([\p{L}'’\- ;.&,]+?),?\s+(\d{4}[a-z]?)(?:,\s*p\.\s*(\d+(?:\s*[-–]\s*\d+)?))?\s*\)");
+re!(RE_CIT_NARR, r"\b(\p{Lu}[\p{L}'’\-]+)(\s+et\s+al\.)?\s+\((\d{4}[a-z]?)(?:,\s*p\.\s*(\d+(?:\s*[-–]\s*\d+)?))?\s*\)");
 
 re!(RE_PAGINA, r"\bp\.(\d)");
 re!(RE_CIT_APUD, r"\(([^()]*\bapud\b[^()]*)\)");
@@ -1395,7 +1396,7 @@ fn substituir(texto: &str, r: &Referencias, orfas: &mut Vec<String>, notas: &mut
             let w_ini = antes.rfind(' ').map_or(0, |i| i + 1);
             let w = &antes[w_ini..];
             let maiuscula = w.chars().next().is_some_and(char::is_uppercase)
-                && w.trim_end_matches(',').chars().all(|x| x.is_alphabetic() || x == '-' || x == '\'');
+                && w.trim_end_matches(',').chars().all(|x| x.is_alphabetic() || matches!(x, '-' | '\'' | '’'));
             let particula = PARTICULAS.contains(&w) || matches!(w, "&" | "y" | "and");
             if !(maiuscula || particula) {
                 break;

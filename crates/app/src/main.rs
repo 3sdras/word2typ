@@ -13,6 +13,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use typst_layout::PagedDocument;
+use word2typ_core::relatorio::Achado;
 use word2typ_core::{Metadados, Modo, NivelCaixas, Opcoes, Sugestao, TipoAbnt};
 
 /// Último documento compilado, usado pela pré-visualização.
@@ -49,6 +50,8 @@ struct Resposta {
     pasta: String,
     observacoes: String,
     sugestoes: Vec<Sugestao>,
+    relatorio: Vec<Achado>,
+    /// Do compilador Typst.
     avisos: Vec<String>,
     paginas: usize,
 }
@@ -118,7 +121,8 @@ async fn converter(estado: State<'_, Estado>, pedido: Pedido) -> Result<Resposta
         pdf: r.pdf.map(|p| p.display().to_string()),
         observacoes: r.observacoes.display().to_string(),
         sugestoes: r.sugestoes,
-        avisos: r.avisos,
+        relatorio: r.relatorio,
+        avisos: r.avisos_typst,
         paginas: r.paginas,
     })
 }
@@ -126,19 +130,20 @@ async fn converter(estado: State<'_, Estado>, pedido: Pedido) -> Result<Resposta
 #[derive(Serialize)]
 struct RespostaWord {
     docx: String,
-    avisos: Vec<String>,
+    relatorio: Vec<Achado>,
 }
 
 /// Gera um .docx novo na ABNT; sem pasta, fica ao lado do original.
 #[tauri::command]
-async fn converter_word(entrada: String, pasta: Option<String>, fonte: String) -> Result<RespostaWord, String> {
+async fn converter_word(entrada: String, pasta: Option<String>, fonte: String, tipo: String) -> Result<RespostaWord, String> {
+    let tipo = TipoAbnt::from_str(&tipo).unwrap_or(TipoAbnt::Tcc);
     let r = tauri::async_runtime::spawn_blocking(move || {
-        word2typ_core::word::converter_word(Path::new(&entrada), pasta.as_deref().map(Path::new), &fonte)
+        word2typ_core::word::converter_word(Path::new(&entrada), pasta.as_deref().map(Path::new), &fonte, tipo)
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| texto_erro(e.into()))?;
-    Ok(RespostaWord { docx: r.docx.display().to_string(), avisos: r.avisos })
+    Ok(RespostaWord { docx: r.docx.display().to_string(), relatorio: r.relatorio })
 }
 
 /// PNG de uma página (a partir de 0) como `data:` URL.
@@ -263,7 +268,7 @@ fn sobre() -> Sobre {
                 "https://github.com/jgm/pandoc",
             ),
             comp("abntyp", pacote("abntyp"), "MIT", "https://github.com/3sdras/abntyp"),
-            comp("ferrmat", pacote("ferrmat"), "MIT", "https://github.com/3sdras/ferrmat"),
+            comp("Ferrmat", pacote("ferrmat"), "MIT", "https://github.com/3sdras/ferrmat"),
             comp("CeTZ", pacote("cetz"), "LGPL-3.0-or-later", "https://github.com/cetz-package/cetz"),
             comp("Touying", pacote("touying"), "MIT", "https://github.com/touying-typ/touying"),
             comp("oxifmt", pacote("oxifmt"), "MIT ou Apache-2.0", "https://github.com/PgBiel/typst-oxifmt"),

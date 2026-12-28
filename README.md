@@ -2,14 +2,14 @@
 
 Converte arquivos do Word (`.docx`) em **Typst** e **PDF**, com duas saídas:
 
-- **ferrmat**: para **documentos informais** (apostilas, notas de aula, listas de exercícios, materiais didáticos). Tema `tema-periodico-ardosia` e caixas (nota, dica, atenção, destaque, teorema, definição...) inseridas onde a heurística recomenda. Não use para TCC.
+- **Ferrmat**: para **documentos informais** (apostilas, notas de aula, listas de exercícios, materiais didáticos). Tema `tema-periodico-ardosia` e caixas (nota, dica, atenção, destaque, teorema, definição...) inseridas onde a heurística recomenda. Não use para TCC.
 - **ABNT**: documento montado com o [abntyp](https://github.com/3sdras/abntyp): TCC, dissertação, tese, projeto de pesquisa, relatório técnico ou artigo. Para TCC, dissertação e tese o word2typ gera a folha de aprovação (NBR 14724), aproveitando data e banca do Word quando houver, e deixa escolher entre "Orientador" e "Orientadora" (idem para coorientador).
 
 ### Referências no modo ABNT
 
 As referências do Word viram um arquivo `referencias.bib` ao lado do `.typ`, e o abntyp as formata pela NBR 6023 (estilo CSL do pacote). O word2typ reconhece livro, artigo de periódico, capítulo, trabalho em evento, TCC/dissertação/tese e página da internet, com ou sem o título em negrito. O que não for reconhecido com segurança (por exemplo, órgão com subordinação, como "BRASIL. Ministério da Educação.", "et al." e intervalo de meses) continua como texto, na mesma posição da lista, e aparece nos avisos. As citações do texto com autoria e ano que batem com uma única referência, como "(Santos, 2024, p. 11)" e "Rocha (2009, p. 205)", passam a apontar para ela; as que não têm referência na lista também aparecem nos avisos.
 
-O compilador Typst e os pacotes ([abntyp](https://github.com/3sdras/abntyp), [ferrmat](https://github.com/3sdras/ferrmat) e as dependências deles) vão **dentro** do programa: nada é baixado na hora de converter.
+O compilador Typst e os pacotes ([abntyp](https://github.com/3sdras/abntyp), [Ferrmat](https://github.com/3sdras/ferrmat) e as dependências deles) vão **dentro** do programa: nada é baixado na hora de converter.
 
 > Estado atual: **fase 4**. Interface gráfica e CLI prontas; os instaladores para Linux, macOS e Windows saem em [Releases](https://github.com/3sdras/word2typ/releases) (ainda sem assinatura digital).
 
@@ -24,15 +24,15 @@ Baixe o instalador do seu sistema em [Releases](https://github.com/3sdras/word2t
 ## Interface gráfica
 
 1. Arraste um `.docx` para a janela (ou clique para escolher).
-2. Escolha **ferrmat** (e o nível de caixas) ou **ABNT** (tipo de documento, fonte instalada e dados da capa).
+2. Diga que documento é: **material didático (Ferrmat)**, com o nível de caixas, ou **trabalho acadêmico (ABNT)**, com o tipo. No acadêmico, escolha entre o **PDF pronto** (recomendado) e **o seu Word ajustado**.
 3. Clique em **Converter**. O `.typ` e o PDF vão para a pasta `<nome>-typst`, ao lado do arquivo (dá para trocar).
 
-Depois da conversão, as abas mostram a **prévia** das páginas, as **caixas** sugeridas (desmarque as que não quiser e clique em *Aplicar escolhas*), o **código** Typst (editável; *Salvar e recompilar* ou Ctrl+S) e os **avisos**.
+Depois da conversão para PDF, as abas mostram o **relatório** do que corrigir e conferir, a **prévia** das páginas, as **caixas** sugeridas (desmarque as que não quiser e clique em *Aplicar escolhas*) e o **código** Typst (editável; *Salvar e recompilar* ou Ctrl+S).
 
 ## Uso (CLI)
 
 ```sh
-# apostila com caixas (modo ferrmat)
+# apostila com caixas (modo Ferrmat)
 word2typ apostila.docx --modo ferrmat --caixas equilibrado
 
 # dissertação no padrão ABNT
@@ -58,7 +58,7 @@ Referências: as que seguem os padrões que o word2typ lê vão para `referencia
 
 ### Saída para Word (`--modo word`)
 
-Na interface, é a opção "Ajustar o meu Word". No terminal:
+Na interface, escolha "Trabalho acadêmico (ABNT)" e "O meu Word ajustado". No terminal:
 
 ```sh
 word2typ tcc.docx --modo word
@@ -70,7 +70,12 @@ Gera um `.docx` **novo**, `tcc-abnt.docx`, ao lado do original, que não é alte
 - Títulos numerados pelo próprio Word (o número digitado sai); referências, apêndices e anexos centralizados, sem número.
 - Citação longa, legendas (acima, com travessão), fontes, notas de rodapé e referências com o espaçamento da norma. Tabela com legenda "Tabela" fica só com os traços do IBGE.
 - Tudo vira estilo ("ABNT Texto", "ABNT Citação longa"...), para continuar editando no Word.
+- `--tipo artigo` (NBR 6022) e `--tipo relatorio` (NBR 10719) saem em espaço simples; o artigo é corrido, sem página nova a cada seção.
 - Não refaz capa, folha de rosto, texto das referências nem "(continua)" em tabelas. O que convém conferir aparece nos avisos.
+
+### Relatório
+
+Depois de cada conversão na ABNT, para PDF ou Word, o programa mostra o que corrigir, o que conferir e o que foi feito. São regras sobre o texto do Word, sem IA: citação sem referência na lista (e o ano que está lá, se o sobrenome bate), referência nunca citada, ilustração sem fonte, sem menção no texto ou com número repetido, e elemento obrigatório que falta para o tipo de trabalho.
 
 ### Como o modo ABNT trata o Word
 
@@ -90,13 +95,13 @@ Gera um `.docx` **novo**, `tcc-abnt.docx`, ao lado do original, que não é alte
 - Word sem estilos de título: parágrafos curtos, inteiros em negrito, viram títulos (nível 1 se em MAIÚSCULAS). O programa avisa quando faz isso.
 - Legendas no estilo "Legenda"/"Caption" ("Figura 1 – Gráfico") se juntam à imagem ou tabela vizinha num `#figure`; o rótulo "Figura 1 –" sai, porque o Typst numera sozinho.
 
-### Como o modo ferrmat escolhe as caixas
+### Como o modo Ferrmat escolhe as caixas
 
 | Sinal no Word | Vira |
 | --- | --- |
 | Estilo de parágrafo "Nota", "Dica", "Atenção", "Destaque", "Citação intensa" | caixa correspondente |
 | Tabela de uma única célula | `nota` (1ª linha em negrito vira título) |
-| "Teorema 1.", "Definição 2.1 (Nome).", "Exemplo 3." ... | ambiente do ferrmat |
+| "Teorema 1.", "Definição 2.1 (Nome).", "Exemplo 3." ... | ambiente do Ferrmat |
 | "Demonstração." até ∎ / □ / c.q.d. | `demonstracao` |
 | "Nota:", "Dica:", "Atenção:", "Importante:" ... | caixa (confiança média) |
 | Subseção "Resumo", "Síntese", "Pontos-chave" | `destaque` |
@@ -140,7 +145,7 @@ crates/core/   núcleo: leitura do .docx, regras dos modos, compilação Typst
 crates/cli/    a linha de comando
 crates/app/    a interface gráfica (Tauri): src/main.rs = comandos, ui/ = telas (HTML/CSS/JS)
 assets/packages/  pacotes Typst embutidos (abntyp, ferrmat e dependências)
-assets/fonts/     fontes embutidas (Linux Biolinum/Libertine, para o ferrmat)
+assets/fonts/     fontes embutidas (Linux Biolinum/Libertine, para o Ferrmat)
 tests/corpus/     .docx de teste e o script que os gera
 ```
 
@@ -149,6 +154,6 @@ tests/corpus/     .docx de teste e o script que os gera
 O word2typ é MIT. Componentes de terceiros:
 
 - Compilador [Typst](https://github.com/typst/typst): Apache-2.0.
-- abntyp e ferrmat: MIT. cetz, oxifmt, touying, uniwarn: ver `LICENSE` em cada pasta de `assets/packages/preview/`.
+- abntyp e Ferrmat: MIT. cetz, oxifmt, touying, uniwarn: ver `LICENSE` em cada pasta de `assets/packages/preview/`.
 - Linux Biolinum e Linux Libertine: GPL com exceção de fonte e SIL OFL 1.1 (`assets/fonts/licencas/`).
 - [pandoc](https://github.com/jgm/pandoc) (distribuído junto nos instaladores, a partir da fase 4): GPL-2.0-or-later; código-fonte em <https://github.com/jgm/pandoc>.

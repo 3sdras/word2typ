@@ -436,7 +436,7 @@ fn aplicar(blocks: Vec<Value>, nivel: NivelCaixas, ctx: &mut Contexto) -> Vec<Va
 /// Preâmbulo do documento no modo ferrmat.
 pub fn preambulo(versao_ferrmat: &str, titulo: Option<&str>, autor: Option<&str>) -> String {
     let mut s = format!(
-        r#"// Gerado pelo word2typ. Modo: ferrmat (tema-periodico-ardosia).
+        r#"// Gerado pelo word2typ. Modo: Ferrmat (tema-periodico-ardosia).
 #import "@preview/ferrmat:{versao_ferrmat}": *
 #set text(lang: "pt", region: "br")
 #show: tema-periodico-ardosia.with(fonte: "Linux Biolinum O")

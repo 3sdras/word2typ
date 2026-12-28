@@ -27,8 +27,8 @@
     "active": true,
     "targets": "all",
     "category": "Productivity",
-    "shortDescription": "Converte Word em Typst e PDF (ferrmat ou ABNT)",
-    "longDescription": "Converte arquivos .docx em documentos Typst e PDF formatados com o ferrmat (tema-periodico-ardosia e caixas) ou com o abntyp (normas ABNT).",
+    "shortDescription": "Converte Word em Typst e PDF (Ferrmat ou ABNT)",
+    "longDescription": "Converte arquivos .docx em documentos Typst e PDF formatados com o Ferrmat (tema-periodico-ardosia e caixas) ou com o abntyp (normas ABNT).",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

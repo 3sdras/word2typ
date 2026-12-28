@@ -11,6 +11,7 @@ pub mod ferrmat;
 pub mod obs;
 pub mod pandoc;
 pub mod referencias;
+pub mod relatorio;
 pub mod word;
 mod xml;
 
@@ -49,6 +50,10 @@ pub struct Resultado {
     pub observacoes: PathBuf,
     pub sugestoes: Vec<Sugestao>,
     pub avisos: Vec<String>,
+    /// O que corrigir, conferir e o que foi feito.
+    pub relatorio: Vec<relatorio::Achado>,
+    /// Avisos do compilador Typst (também em `avisos`).
+    pub avisos_typst: Vec<String>,
     /// Número de páginas do PDF (0 se o PDF não foi gerado).
     pub paginas: usize,
     /// Documento compilado, para a pré-visualização (não vai para o JSON).
@@ -388,7 +393,7 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     let mut sugestoes = Vec::new();
     let (preambulo, novos_blocos) = match &op.modo {
         Modo::Ferrmat { nivel, escolhas } => {
-            let versao = compile::versao_embutida("ferrmat").context("ferrmat não está embutido")?;
+            let versao = compile::versao_embutida("ferrmat").context("Ferrmat não está embutido")?;
             let mut blocos = blocos;
             // Se o Word já traz o autor logo abaixo do título, não repete no preâmbulo.
             let autor_no_texto = match (&autor_docx, blocos.first()) {
@@ -443,10 +448,13 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     }
     let typ = pasta.join("documento.typ");
 
+    let mut relatorio = relatorio::dos_avisos(&avisos);
+    let mut avisos_typst = Vec::new();
     let mut documento = None;
     let pdf = if op.gerar_pdf {
         let c = compile::compilar(&pasta, &typ)?;
-        avisos.extend(c.avisos);
+        avisos.extend(c.avisos.iter().cloned());
+        avisos_typst = c.avisos;
         let caminho = pasta.join("documento.pdf");
         std::fs::write(&caminho, c.pdf)?;
         documento = Some(c.documento);
@@ -473,7 +481,11 @@ pub fn converter(op: &Opcoes) -> Result<Resultado> {
     }
     let paginas = documento.as_ref().map_or(0, |d| d.pages().len());
 
-    Ok(Resultado { typ, pdf, observacoes, sugestoes, avisos, paginas, documento })
+    if let Modo::Abnt { tipo, .. } = &op.modo {
+        relatorio.splice(0..0, word::conferir(&entrada, *tipo)?);
+    }
+    let relatorio = relatorio::ordenar(relatorio);
+    Ok(Resultado { typ, pdf, observacoes, sugestoes, avisos, relatorio, avisos_typst, paginas, documento })
 }
 
 /// Recompila um .typ já gerado (depois de o usuário editá-lo) e regrava o PDF

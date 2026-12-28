@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use word2typ_core::relatorio::{Achado, Nivel};
 use word2typ_core::{converter, Metadados, Modo, NivelCaixas, Opcoes, TipoAbnt};
 
 const AJUDA: &str = "\
@@ -20,6 +21,7 @@ modo ferrmat:
   --caixas conservador|equilibrado|generoso   (padrão: equilibrado)
 
 modo word:
+  --tipo ...                 como no modo abnt; artigo e relatorio saem em espaço simples
   --fonte <nome>             fonte do texto (padrão: Times New Roman)
   --saida <pasta>            padrão: ao lado do original, como <nome>-abnt.docx
 
@@ -39,6 +41,21 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("erro: {e:#}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+fn mostrar_relatorio(achados: &[Achado]) {
+    for (nivel, titulo) in [(Nivel::Corrigir, "Corrija"), (Nivel::Conferir, "Confira"), (Nivel::Feito, "Feito")] {
+        let deste: Vec<_> = achados.iter().filter(|a| a.nivel == nivel).collect();
+        if !deste.is_empty() {
+            println!("\n{titulo}:");
+        }
+        for a in deste {
+            println!("  - {}", a.texto);
+            for i in &a.itens {
+                println!("      {i}");
+            }
         }
     }
 }
@@ -105,11 +122,9 @@ fn executar() -> anyhow::Result<()> {
 
     let entrada = entrada.ok_or_else(|| anyhow::anyhow!("informe o arquivo .docx"))?;
     if modo == "word" {
-        let r = word2typ_core::word::converter_word(&entrada, saida.as_deref(), &fonte)?;
-        println!("Word: {}\n\nAvisos:", r.docx.display());
-        for a in &r.avisos {
-            println!("  - {a}");
-        }
+        let r = word2typ_core::word::converter_word(&entrada, saida.as_deref(), &fonte, tipo)?;
+        println!("Word: {}", r.docx.display());
+        mostrar_relatorio(&r.relatorio);
         return Ok(());
     }
     let pasta_saida = saida.unwrap_or_else(|| {
@@ -135,9 +150,10 @@ fn executar() -> anyhow::Result<()> {
             println!("  - {}{marca} ({:?}, {}): {}", s.funcao, s.confianca, s.motivo, s.trecho);
         }
     }
-    if !r.avisos.is_empty() {
-        println!("\nAvisos:");
-        for a in &r.avisos {
+    mostrar_relatorio(&r.relatorio);
+    if !r.avisos_typst.is_empty() {
+        println!("\nAvisos do Typst:");
+        for a in &r.avisos_typst {
             println!("  - {a}");
         }
     }

@@ -1,7 +1,7 @@
 // Observações da conversão (citações, referências, figuras...): veja
 // observacoes-conversao.typ. Cada uma tem um número (W2T-0001...), repetido
 // num comentário logo acima do ponto a conferir.
-// Gerado pelo word2typ. Modo: ferrmat (tema-periodico-ardosia).
+// Gerado pelo word2typ. Modo: Ferrmat (tema-periodico-ardosia).
 #import "@preview/ferrmat:0.1.3": *
 #set text(lang: "pt", region: "br")
 #show: tema-periodico-ardosia.with(fonte: "Linux Biolinum O")

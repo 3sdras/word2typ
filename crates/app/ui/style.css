@@ -233,6 +233,17 @@ textarea { resize: vertical; }
 /* Warnings */
 .aviso { padding: 10px 12px; margin-bottom: 8px; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--c-atencao); border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
 
+/* Relatório */
+.rel-folha { max-width: 720px; margin: 0 auto; }
+.rel-resumo { margin: 0 0 4px; font-weight: 600; }
+.rel h3 { font-size: 14px; margin: 20px 0 8px; }
+.rel .aviso.corrigir { border-left-color: var(--danger); }
+.rel .aviso.feito { border-left-color: var(--c-dica); }
+.rel .aviso ul { margin: 6px 0 0; padding-left: 18px; white-space: normal; }
+.rel .aviso details summary { cursor: pointer; margin-top: 6px; color: var(--accent); }
+.chip-rec { background: var(--c-dica-bg); color: var(--c-dica); vertical-align: middle; }
+#campo-tipo { margin: 12px 0 0; }
+
 /* Resultado em Word */
 .word-res { max-width: 640px; margin: 16px auto; }
 .word-res h1 { font-size: 20px; }
